@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { getPeriodByOffset } from "@/lib/periods/calculate";
 import type { CardForPeriod, Period } from "@/lib/periods/calculate";
-import { getCardPalette, tint, shade } from "@/lib/cards/card-colors";
+import { getCardPalette, tint } from "@/lib/cards/card-colors";
 import { CardLogo } from "@/components/cards/card-logo";
 import { CardPeriodPaidToggle } from "@/components/cards/card-period-paid-toggle";
 import type { Card, Currency } from "@/lib/supabase/database.types";
@@ -123,7 +123,7 @@ export function CardHero({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const { base, isLight, fg, fgMuted, fgSecondary, g0, g1, g2, shadowRgb } =
+  const { base, isLight, fg, fgMuted, fgSecondary, g1, background, shadowRgb } =
     getCardPalette(card.color);
   const { r, g, b } = shadowRgb;
 
@@ -187,22 +187,13 @@ export function CardHero({
         className="relative overflow-hidden rounded-[28px] p-5"
         style={{
           backgroundColor: g1,
-          background: `linear-gradient(145deg, ${g0} 0%, ${g1} 48%, ${g2} 100%)`,
+          background,
           color: fg,
           clipPath: "inset(0 round 28px)",
           WebkitClipPath: "inset(0 round 28px)",
         }}
       >
-        {/* Shine diagonal */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 rounded-[28px]"
-          style={{
-            background:
-              "linear-gradient(132deg, rgba(255,255,255,0.19) 0%, rgba(255,255,255,0.05) 40%, transparent 62%)",
-          }}
-        />
-        {/* Glow radial top-right */}
+        {/* Glow radial top-right (mismo detalle que WalletCard) */}
         <div
           aria-hidden
           className="pointer-events-none absolute"
@@ -217,19 +208,18 @@ export function CardHero({
             filter: "blur(2px)",
           }}
         />
-        {/* Glow radial bottom-left */}
+
+        {/* Arco decorativo (mismo detalle que WalletCard) */}
         <div
           aria-hidden
           className="pointer-events-none absolute"
           style={{
-            bottom: -50,
-            left: -30,
-            width: 180,
-            height: 180,
+            top: "-30%",
+            right: "-18%",
+            width: "70%",
+            height: "160%",
             borderRadius: "50%",
-            background: `radial-gradient(circle, ${shade(base, 0.55)} 0%, transparent 65%)`,
-            opacity: 0.5,
-            filter: "blur(4px)",
+            border: `1px solid rgba(255,255,255,${isLight ? "0.12" : "0.10"})`,
           }}
         />
 
