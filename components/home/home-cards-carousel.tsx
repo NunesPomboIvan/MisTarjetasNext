@@ -119,6 +119,10 @@ export function HomeCardsCarousel({ items }: HomeCardsCarouselProps) {
                 saldo={total}
                 paid={false}
                 paidDate={null}
+                // Más alta que en el detalle: aprovecha el lugar libre entre
+                // los últimos consumos y la barra de abajo. Escala con el alto
+                // de pantalla; "Últimos consumos" muestra las filas que entren.
+                minHeight="clamp(230px, 34dvh, 340px)"
                 {...timeline}
               />
             </CardPressWrapper>

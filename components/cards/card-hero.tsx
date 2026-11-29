@@ -40,6 +40,12 @@ interface CardHeroProps {
    * ni toggle "Pendiente de pago". Mismo formato y alto que en el detalle.
    */
   readOnly?: boolean;
+  /**
+   * Alto mínimo (CSS) de la tarjeta. Si sobra lugar, la línea de tiempo se
+   * va al fondo y el encabezado + monto quedan arriba. Lo usa el inicio para
+   * que la tarjeta aproveche el alto libre de la pantalla.
+   */
+  minHeight?: string;
 }
 
 /** Separa "$ 1.234,56" en símbolo/entero/decimales para achicar el símbolo y los decimales. */
@@ -118,6 +124,7 @@ export function CardHero({
   dueReached,
   highlightKey,
   readOnly = false,
+  minHeight,
 }: CardHeroProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -184,8 +191,9 @@ export function CardHero({
       }}
     >
       <div
-        className="relative overflow-hidden rounded-[28px] p-5"
+        className="relative flex flex-col overflow-hidden rounded-[28px] p-5"
         style={{
+          minHeight,
           backgroundColor: g1,
           background,
           color: fg,
@@ -367,7 +375,7 @@ export function CardHero({
         {/* 3. Línea de tiempo: etiquetas arriba de la barra, barra con los
             hitos, días restantes debajo (a la altura del avance de hoy),
             fechas al final. */}
-        <div className="relative mt-3">
+        <div className="relative mt-auto pt-3">
           <div className="relative h-3.5">
             {nodes.map((n) => {
               const isHighlight = n.key === highlightKey;
