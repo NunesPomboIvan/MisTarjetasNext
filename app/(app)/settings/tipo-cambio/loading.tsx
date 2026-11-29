@@ -8,7 +8,7 @@ export default function Loading() {
       <Skeleton className="h-28 w-full rounded-[20px]" />
       <div className="space-y-2">
         <Skeleton className="h-3.5 w-40" />
-        <Skeleton className="h-32 w-full rounded-[18px]" />
+        <Skeleton className="h-32 w-full rounded-[20px]" />
       </div>
     </div>
   );

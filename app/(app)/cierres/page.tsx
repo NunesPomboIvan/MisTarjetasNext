@@ -4,11 +4,11 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/empty-state";
-import { StackHeader } from "@/components/shared/stack-header";
 import { getCurrentPeriod, getAmountInPeriodArs } from "@/lib/periods/calculate";
 import { nowInArgentina, formatWeekdayLongDate } from "@/lib/utils";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import type { Card, Expense } from "@/lib/supabase/database.types";
+import { SectionHeader } from "@/components/shared/section-header";
 
 export const metadata = { title: "Cierre de tarjetas" };
 
@@ -50,11 +50,7 @@ export default async function CierresPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <StackHeader
-        title="Cierre de tarjetas"
-        titleClassName="font-display text-[20px] font-semibold text-foreground"
-        backHref="/"
-      />
+      <SectionHeader title="Cierre de tarjetas" backHref="/" />
 
       {items.length === 0 ? (
         <EmptyState
@@ -72,14 +68,8 @@ export default async function CierresPage() {
               <Link
                 key={card.id}
                 href={`/cards/${card.id}`}
-                className="block rounded-[20px] border border-white/[0.08] bg-card/85 p-4 backdrop-blur-xl transition-all active:scale-[0.985]"
-                style={{
-                  backdropFilter: "blur(24px) saturate(180%)",
-                  WebkitBackdropFilter: "blur(24px) saturate(180%)",
-                  boxShadow:
-                    "0 0 28px -8px rgba(91,143,214,0.22), 0 14px 40px -16px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.05)",
-                }}
-              >
+                className="glass-card block rounded-[20px] p-4 transition-all active:scale-[0.985]"
+                >
                 <div className="flex items-center gap-3">
                   <div
                     className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full"

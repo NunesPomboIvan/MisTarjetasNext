@@ -32,14 +32,14 @@ export function PeriodDetailNav({
   const { markReplace } = useNavStack();
 
   React.useEffect(() => {
-    if (prevKey) router.prefetch(`/vencimientos/${prevKey}`);
-    if (nextKey) router.prefetch(`/vencimientos/${nextKey}`);
+    if (prevKey) router.prefetch(`/periodos/${prevKey}`);
+    if (nextKey) router.prefetch(`/periodos/${nextKey}`);
   }, [prevKey, nextKey, router]);
 
   function go(key: string | null) {
     if (!key) return;
     markReplace();
-    router.replace(`/vencimientos/${key}`);
+    router.replace(`/periodos/${key}`);
   }
 
   return (

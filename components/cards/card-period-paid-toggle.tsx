@@ -40,7 +40,7 @@ function haptic() {
  * Chip compacto de estado del período: "Pagado" / "Marcar pagado".
  * Reemplaza a la fila completa con checkbox. La lógica, el estado y la
  * persistencia son idénticos: se sigue escribiendo en `card_period_payments`
- * y se refleja al instante en /vencimientos.
+ * y se refleja al instante en /periodos.
  */
 export function CardPeriodPaidToggle({
   cardId,

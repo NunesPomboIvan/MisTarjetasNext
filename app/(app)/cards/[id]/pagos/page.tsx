@@ -96,14 +96,14 @@ export default async function CardPagosPage({ params }: PageProps) {
 
       {/* Pago mínimo + Pago total */}
       <section className="grid grid-cols-2 gap-3">
-        <div className="rounded-[18px] border border-border bg-card p-4">
+        <div className="rounded-[20px] border border-border bg-card p-4">
           <p className="text-[11px] font-medium text-muted-foreground">Pago mínimo</p>
           <Money
             amount={pagoMinimo}
             className="mt-1 block font-display text-[20px] font-bold leading-none text-foreground"
           />
         </div>
-        <div className="rounded-[18px] border border-border bg-card p-4">
+        <div className="rounded-[20px] border border-border bg-card p-4">
           <p className="text-[11px] font-medium text-muted-foreground">Pago total</p>
           <Money
             amount={pagoTotal}
@@ -113,7 +113,7 @@ export default async function CardPagosPage({ params }: PageProps) {
       </section>
 
       {/* Fecha */}
-      <section className="rounded-[18px] border border-border bg-card p-4">
+      <section className="rounded-[20px] border border-border bg-card p-4">
         <p className="text-[11px] font-medium text-muted-foreground">Fecha de pago</p>
         <p className="mt-1 text-[15px] font-semibold text-foreground">
           {formatDate(period.due, "d 'de' MMMM 'de' yyyy")}

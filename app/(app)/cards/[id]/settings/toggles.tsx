@@ -40,7 +40,7 @@ export function CardSettingsToggles({ cardId }: CardSettingsTogglesProps) {
   }
 
   return (
-    <div className="overflow-hidden rounded-[18px] border border-border bg-card">
+    <div className="overflow-hidden rounded-[20px] border border-border bg-card">
       {TOGGLES.map((t, i) => (
         <div
           key={t.key}

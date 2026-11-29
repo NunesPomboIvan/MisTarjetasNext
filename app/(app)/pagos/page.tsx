@@ -3,13 +3,13 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/empty-state";
-import { AppHeader } from "@/components/shared/app-header";
 import { PagosSwitch } from "@/components/vencimientos/pagos-switch";
 import { getNextPayment, parseLocalDate, toArs } from "@/lib/periods/calculate";
 import { nowInArgentina } from "@/lib/utils";
 import { PagoRow } from "@/components/vencimientos/pago-row";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import type { Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
+import { SectionHeader } from "@/components/shared/section-header";
 
 export const metadata = { title: "Vencimientos" };
 
@@ -98,7 +98,7 @@ export default async function PagosPage() {
 
   return (
     <div>
-      <AppHeader title="Vencimientos" backHref="/" />
+      <SectionHeader title="Vencimientos" backHref="/" />
 
       <div className="mt-1">
         <PagosSwitch

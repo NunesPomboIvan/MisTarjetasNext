@@ -31,7 +31,7 @@ export default async function EditLoanPage({
         <div className="flex items-center gap-3">
           <BackButton href={`/prestamos/${id}`} />
           <div className="min-w-0">
-            <h1 className="text-xl font-bold">Editar préstamo</h1>
+            <h1 className="font-display text-[20px] font-bold tracking-tight text-foreground">Editar préstamo</h1>
             <p className="truncate text-sm text-muted-foreground">
               {loan.bank || loan.description}
             </p>
@@ -39,7 +39,7 @@ export default async function EditLoanPage({
         </div>
       </StickyPageHeader>
 
-      <div className="rounded-2xl border border-border bg-card p-5">
+      <div className="rounded-[20px] border border-border bg-card p-5">
         <LoanEditForm
           loanId={loan.id}
           initial={{

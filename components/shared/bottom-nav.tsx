@@ -20,7 +20,7 @@ interface NavItem {
 function buildNavItems(currentPeriodHref: string): NavItem[] {
   return [
     { href: "/",               label: "Inicio",   icon: Home,           match: (p) => p === "/" || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
-    { href: "/vencimientos",   label: "Períodos", icon: CalendarDays,   match: (p) => p.startsWith("/vencimientos") && p !== currentPeriodHref },
+    { href: "/periodos",     label: "Períodos", icon: CalendarDays,   match: (p) => p.startsWith("/periodos") && p !== currentPeriodHref },
     { href: currentPeriodHref, label: "Resumen",  icon: ReceiptText,    match: (p) => p === currentPeriodHref },
     { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") },
   ];
@@ -28,7 +28,7 @@ function buildNavItems(currentPeriodHref: string): NavItem[] {
 
 export function BottomNav() {
   const pathname = usePathname() ?? "/";
-  const NAV_ITEMS = buildNavItems(`/vencimientos/${formatDate(nowInArgentina(), "yyyy-MM")}`);
+  const NAV_ITEMS = buildNavItems(`/periodos/${formatDate(nowInArgentina(), "yyyy-MM")}`);
   const router = useRouter();
   const { isBlocked, message } = useNavigationBlocker();
 

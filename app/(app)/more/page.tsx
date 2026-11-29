@@ -4,7 +4,7 @@ import {
   BarChart3,
   CalendarClock,
   CreditCard,
-  Lock,
+  CalendarCheck,
   DollarSign,
   Settings,
   HelpCircle,
@@ -153,7 +153,7 @@ export default async function MorePage() {
       </StickyPageHeader>
 
       {/* Perfil */}
-      <section className="flex items-center gap-3 rounded-[18px] border border-border bg-card p-4">
+      <section className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-4">
         <div
           className="flex h-12 w-12 items-center justify-center rounded-full font-display text-[18px] font-bold text-white"
           style={{ background: "linear-gradient(135deg, #0055A4, #003F7D)" }}
@@ -190,7 +190,7 @@ export default async function MorePage() {
         />
         <MoreRow
           href="/cierres"
-          icon={<Lock />}
+          icon={<CalendarCheck />}
           color="#BF5AF2"
           label="Cierre de tarjetas"
           subtitle="Cuándo cierra cada una"
@@ -273,7 +273,7 @@ function MoreSection({
       <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
         {title}
       </h2>
-      <nav className="overflow-hidden rounded-[18px] border border-border bg-card">
+      <nav className="overflow-hidden rounded-[20px] border border-border bg-card">
         {children}
       </nav>
     </section>

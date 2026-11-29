@@ -125,7 +125,7 @@ export function CardStatsClient({ expenses }: CardStatsClientProps) {
       </section>
 
       {/* Total */}
-      <section className="rounded-[18px] gradient-card p-5 text-white text-center">
+      <section className="rounded-[20px] gradient-card p-5 text-white text-center">
         <p className="text-[12px] font-medium opacity-80">Total del período</p>
         <Money
           amount={total}

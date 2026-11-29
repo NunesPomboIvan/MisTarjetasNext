@@ -28,7 +28,7 @@ type Props =
 /**
  * Pill de estado de un ítem del período que además togglea el pago con un tap.
  * Tarjetas → card_period_payments; préstamos → loan_installments. Se refleja al
- * instante en /vencimientos y en el detalle de la tarjeta/préstamo.
+ * instante en /periodos y en el detalle de la tarjeta/préstamo.
  */
 export function PeriodPaidToggle(props: Props) {
   const { status } = props;

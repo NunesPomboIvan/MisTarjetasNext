@@ -72,7 +72,7 @@ export function ExchangeRateOverride({
   }
 
   return (
-    <section className="space-y-3 rounded-[18px] border border-border bg-card p-4">
+    <section className="space-y-3 rounded-[20px] border border-border bg-card p-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           {custom ? (

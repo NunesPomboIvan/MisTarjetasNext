@@ -20,13 +20,7 @@ export function PagoRow({ href, accent, icon, title, suffix, dueDate, amount, da
   return (
     <Link
       href={href}
-      className="block rounded-[20px] border border-white/[0.08] bg-card/85 p-4 backdrop-blur-xl transition-all active:scale-[0.985]"
-      style={{
-        backdropFilter: "blur(24px) saturate(180%)",
-        WebkitBackdropFilter: "blur(24px) saturate(180%)",
-        boxShadow:
-          "0 0 28px -8px rgba(91,143,214,0.22), 0 14px 40px -16px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.05)",
-      }}
+      className="glass-card block rounded-[20px] p-4 transition-all active:scale-[0.985]"
     >
       <div className="flex items-center gap-3">
         <div

@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { HOME_CARD_ORDER_COOKIE, parseHomeCardOrder } from "@/lib/home-card-order";
 import { getMpCommissions } from "@/lib/commissions/server";
 
-export const metadata = { title: "Ajustes" };
+export const metadata = { title: "Ajustes generales" };
 
 export default async function SettingsPage() {
   const supabase = await createClient();

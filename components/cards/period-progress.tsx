@@ -26,7 +26,7 @@ export function PeriodProgress({ period, color, now }: PeriodProgressProps) {
   const fillColor = color || "var(--primary)";
 
   return (
-    <div className="rounded-[22px] border border-border bg-card p-5">
+    <div className="rounded-[20px] border border-border bg-card p-5">
       <div className="mb-3 flex items-baseline justify-between">
         <p className="text-[13px] font-semibold text-foreground">
           Período en curso

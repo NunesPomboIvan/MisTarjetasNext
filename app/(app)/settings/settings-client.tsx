@@ -13,8 +13,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
-import { BackButton } from "@/components/shared/back-button";
-import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { RequiredFieldsNote } from "@/components/shared/required-fields-note";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel,
@@ -37,6 +35,7 @@ import type { Category, Card } from "@/lib/supabase/database.types";
 import { cn } from "@/lib/utils";
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
 import { MpCommissionsSection } from "./mp-commissions-section";
+import { SectionHeader } from "@/components/shared/section-header";
 
 const THEMES = [
   { value: "light",  label: "Claro",     icon: Sun     },
@@ -395,17 +394,10 @@ export function SettingsClient({
 
   return (
     <div className="space-y-5">
-      <StickyPageHeader>
-        <div className="flex items-center gap-3">
-          <BackButton href="/more" />
-          <h1 className="font-display text-[28px] font-bold tracking-tight text-foreground">
-            Ajustes
-          </h1>
-        </div>
-      </StickyPageHeader>
+      <SectionHeader title="Ajustes generales" />
 
       {/* Tema */}
-      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+      <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <h2 className="font-semibold">Apariencia</h2>
         <div className="flex gap-2">
           {THEMES.map(({ value, label, icon: Icon }) => (
@@ -426,7 +418,7 @@ export function SettingsClient({
       </section>
 
       {/* Orden de las tarjetas del inicio */}
-      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+      <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <div>
           <h2 className="font-semibold">Orden de las tarjetas</h2>
           <p className="text-xs text-muted-foreground">Cómo se ordenan en el inicio</p>
@@ -468,7 +460,7 @@ export function SettingsClient({
       />
 
       {/* Categorías personalizadas */}
-      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+      <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Mis categorías</h2>
           <Button size="sm" variant="outline" onClick={() => { setShowNewCat(true); setEditingId(null); }}>
@@ -600,7 +592,7 @@ export function SettingsClient({
       </section>
 
       {/* Backup */}
-      <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+      <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <h2 className="font-semibold">Datos</h2>
         <div className="flex flex-col gap-2">
           <Button variant="outline" size="sm" onClick={handleExport}>

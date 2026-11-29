@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Settings, Receipt, Calendar, BarChart3, Bell, Landmark, Lock, Pencil, Trash2, Loader2, FileSpreadsheet } from "lucide-react";
+import { Settings, Receipt, Calendar, BarChart3, Landmark, Lock, Pencil, Trash2, Loader2, FileSpreadsheet } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,15 +94,15 @@ export function CardActionsMenu({ cardId, cardName, periodKey }: CardActionsMenu
           </DropdownMenuItem>
           <DropdownMenuItem onClick={go(`/cards/${cardId}/pagos`)}>
             <Calendar className="mr-2 h-4 w-4" />
-            Próximos pagos
+            Próximo pago
           </DropdownMenuItem>
           <DropdownMenuItem onClick={go(`/cards/${cardId}/stats`)}>
             <BarChart3 className="mr-2 h-4 w-4" />
             Estadísticas
           </DropdownMenuItem>
           <DropdownMenuItem onClick={go(`/cards/${cardId}/settings`)}>
-            <Bell className="mr-2 h-4 w-4" />
-            Ajustes y notificaciones
+            <Settings className="mr-2 h-4 w-4" />
+            Ajustes de tarjeta
           </DropdownMenuItem>
           <DropdownMenuItem onClick={handleDownloadSummary}>
             <FileSpreadsheet className="mr-2 h-4 w-4" />

@@ -148,7 +148,7 @@ export default async function ExpenseDetailPage({
       )}
 
       {/* Detalle */}
-      <section className="overflow-hidden rounded-[18px] border border-border bg-card">
+      <section className="overflow-hidden rounded-[20px] border border-border bg-card">
         <DetailRow
           label="Tarjeta"
           value={card ? `${card.name} •••• ${card.last_four}` : "—"}

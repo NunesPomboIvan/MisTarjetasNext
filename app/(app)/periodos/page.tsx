@@ -14,7 +14,7 @@ import { capitalize, cn, formatDate, nowInArgentina } from "@/lib/utils";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import type { Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
 
-export const metadata = { title: "Resumen de Períodos" };
+export const metadata = { title: "Períodos" };
 
 export default async function VencimientosPage() {
   const supabase = await createClient();
@@ -147,7 +147,7 @@ function PeriodsChart({ bars }: { bars: ChartBar[] }) {
         return (
           <Link
             key={b.key}
-            href={`/vencimientos/${b.key}`}
+            href={`/periodos/${b.key}`}
             aria-label={capitalize(formatDate(parseLocalDate(`${b.key}-01`), "MMMM yyyy"))}
             className="flex min-w-0 flex-1 flex-col items-center gap-1.5"
           >
@@ -190,7 +190,7 @@ function PeriodRow({ month, change }: { month: MonthGroup; change: number | null
   const weight = month.isCurrent ? "font-bold" : "font-semibold";
   return (
     <Link
-      href={`/vencimientos/${month.key}`}
+      href={`/periodos/${month.key}`}
       className="flex w-full items-center gap-3 py-4 text-left"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">

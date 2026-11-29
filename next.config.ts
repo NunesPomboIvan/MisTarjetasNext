@@ -7,6 +7,14 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
   },
+  // La pestaña Períodos vivía en /vencimientos (nombre que se confundía con
+  // la pantalla Vencimientos, en /pagos). Redirigimos los links viejos.
+  async redirects() {
+    return [
+      { source: "/vencimientos", destination: "/periodos", permanent: false },
+      { source: "/vencimientos/:month", destination: "/periodos/:month", permanent: false },
+    ];
+  },
   // Headers de seguridad
   async headers() {
     return [

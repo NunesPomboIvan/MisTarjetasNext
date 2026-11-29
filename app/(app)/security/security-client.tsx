@@ -73,7 +73,7 @@ export function SecurityClient() {
       </section>
 
       {/* PIN */}
-      <section className="rounded-2xl border border-border bg-card p-4">
+      <section className="rounded-[20px] border border-border bg-card p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary">
             <KeyRound className="h-4.5 w-4.5" />
@@ -103,7 +103,7 @@ export function SecurityClient() {
       </section>
 
       {/* Biometría */}
-      <section className="rounded-2xl border border-border bg-card p-4">
+      <section className="rounded-[20px] border border-border bg-card p-4">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary">
             <Fingerprint className="h-4.5 w-4.5" />

@@ -1,8 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
-import { BackButton } from "@/components/shared/back-button";
-import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { ExchangeRateClient } from "./client";
 import type { ExchangeRateEntry } from "@/lib/supabase/database.types";
+import { SectionHeader } from "@/components/shared/section-header";
 
 export const metadata = { title: "Tipo de cambio" };
 
@@ -23,15 +22,7 @@ export default async function TipoCambioPage() {
 
   return (
     <div className="space-y-5">
-      <StickyPageHeader>
-        <div className="flex items-center justify-between">
-          <BackButton href="/more" />
-          <h1 className="font-display text-[20px] font-semibold text-foreground">
-            Tipo de cambio
-          </h1>
-          <div className="h-10 w-10" aria-hidden />
-        </div>
-      </StickyPageHeader>
+      <SectionHeader title="Tipo de cambio" />
 
       <ExchangeRateClient history={history} />
     </div>

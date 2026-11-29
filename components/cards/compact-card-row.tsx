@@ -31,7 +31,7 @@ export function CompactCardRow({ card, balance, href }: CompactCardRowProps) {
   const dark = shade(base, 0.30);
 
   const inner = (
-    <div className="flex items-center gap-3 rounded-[18px] border border-border bg-card p-3 transition-all active:scale-[0.985] hover:border-primary/40">
+    <div className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-3 transition-all active:scale-[0.985] hover:border-primary/40">
       {/* Mini card visual */}
       <div
         className="flex h-[58px] w-[88px] flex-shrink-0 flex-col items-start justify-between rounded-[10px] p-2 text-white"

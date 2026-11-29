@@ -107,14 +107,14 @@ export function FormSkeleton({ fields = 5 }: { fields?: number }) {
 /** Contenedor tipo tarjeta (rounded-2xl border p-5) para formularios. */
 export function CardShellSkeleton({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-border bg-card p-5">{children}</div>
+    <div className="rounded-[20px] border border-border bg-card p-5">{children}</div>
   );
 }
 
 /** Bloque de gráfico / panel de estadísticas. */
 export function ChartSkeleton({ className }: { className?: string }) {
   return (
-    <div className={cn("space-y-3 rounded-2xl border border-border bg-card p-4", className)}>
+    <div className={cn("space-y-3 rounded-[20px] border border-border bg-card p-4", className)}>
       <Skeleton className="h-4 w-32" />
       <Skeleton className="h-40 w-full rounded-xl" />
     </div>

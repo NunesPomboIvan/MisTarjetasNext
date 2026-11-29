@@ -72,7 +72,7 @@ export default async function EditExpensePage({
         <div className="flex items-center gap-3">
           <BackButton href={backHref} />
           <div>
-            <h1 className="text-xl font-bold">
+            <h1 className="font-display text-[20px] font-bold tracking-tight text-foreground">
               {isInstallmentEdit
                 ? expense.recurring
                   ? "Editar este mes"
@@ -104,7 +104,7 @@ export default async function EditExpensePage({
         </div>
       )}
 
-      <div className="rounded-2xl border border-border bg-card p-5">
+      <div className="rounded-[20px] border border-border bg-card p-5">
         <ExpenseForm
           cards={cardsResult.data ?? []}
           categories={categoriesResult.data ?? []}

@@ -38,13 +38,13 @@ export default async function EditCardPage({ params }: { params: Promise<{ id: s
         <div className="flex items-center gap-3">
           <BackButton href={`/cards/${id}`} />
           <div>
-            <h1 className="text-xl font-bold">Editar tarjeta</h1>
+            <h1 className="font-display text-[20px] font-bold tracking-tight text-foreground">Editar tarjeta</h1>
             <p className="text-sm text-muted-foreground">{card.name} •••• {card.last_four}</p>
           </div>
         </div>
       </StickyPageHeader>
 
-      <div className="rounded-2xl border border-border bg-card p-5">
+      <div className="rounded-[20px] border border-border bg-card p-5">
         <CardForm card={card} availableParents={availableParents} />
       </div>
     </div>

@@ -42,7 +42,7 @@ export default async function CardSettingsPage({ params }: PageProps) {
       <CardSettingsToggles cardId={id} />
 
       {/* Menu de opciones */}
-      <nav className="overflow-hidden rounded-[18px] border border-border bg-card">
+      <nav className="overflow-hidden rounded-[20px] border border-border bg-card">
         <SettingsRow
           href={`/cards/${id}/edit`}
           label="Límite de gasto"

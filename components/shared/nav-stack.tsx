@@ -48,14 +48,14 @@ function routeLabel(path: string): string {
 
   if (clean === "/") return "Inicio";
 
-  const period = clean.match(/^\/vencimientos\/(\d{4})-(\d{2})$/);
+  const period = clean.match(/^\/periodos\/(\d{4})-(\d{2})$/);
   if (period) {
     return capitalize(
       formatDate(parseLocalDate(`${period[1]}-${period[2]}-01`), "MMMM yyyy")
     );
   }
 
-  if (clean === "/vencimientos") return "Períodos";
+  if (clean === "/periodos") return "Períodos";
   if (clean === "/cards") return "Tarjetas";
   if (clean.startsWith("/cards/")) return "Tarjeta";
   if (clean === "/prestamos") return "Préstamos";

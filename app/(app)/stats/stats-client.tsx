@@ -6,10 +6,9 @@ import { CategoryDonut } from "@/components/stats/category-donut";
 import { DatePickerField } from "@/components/ui/date-picker-field";
 import { format, parseISO, subDays } from "date-fns";
 import { es } from "date-fns/locale";
-import { BackButton } from "@/components/shared/back-button";
-import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { toArs } from "@/lib/periods/calculate";
 import type { Expense, Category, Card } from "@/lib/supabase/database.types";
+import { SectionHeader } from "@/components/shared/section-header";
 
 type ExpenseWithCat = Expense & { category: Category | null };
 
@@ -73,13 +72,7 @@ export function StatsClient({ expenses, cards }: StatsClientProps) {
   if (expenses.length === 0) {
     return (
       <div className="space-y-4">
-        <StickyPageHeader>
-          <div className="flex items-center justify-between">
-            <BackButton href="/more" />
-            <h1 className="text-[15px] font-semibold text-foreground">Estadísticas</h1>
-            <div className="w-10" />
-          </div>
-        </StickyPageHeader>
+        <SectionHeader title="Estadísticas" />
         <EmptyState
           icon={<span>📊</span>}
           title="Sin datos suficientes"
@@ -91,13 +84,7 @@ export function StatsClient({ expenses, cards }: StatsClientProps) {
 
   return (
     <div className="space-y-5">
-      <StickyPageHeader>
-        <div className="flex items-center justify-between">
-          <BackButton href="/more" />
-          <h1 className="text-[15px] font-semibold text-foreground">Estadísticas</h1>
-          <div className="w-10" />
-        </div>
-      </StickyPageHeader>
+      <SectionHeader title="Estadísticas" />
 
       {/* Filtros: rango de fechas (toco y elijo desde/hasta) + tarjeta */}
       <div className="space-y-2.5">

@@ -7,7 +7,7 @@ export default function Loading() {
       <BackHeaderSkeleton />
       <Skeleton className="h-32 w-full rounded-[20px]" />
       {Array.from({ length: 4 }).map((_, i) => (
-        <Skeleton key={i} className="h-28 w-full rounded-[18px]" />
+        <Skeleton key={i} className="h-28 w-full rounded-[20px]" />
       ))}
     </div>
   );

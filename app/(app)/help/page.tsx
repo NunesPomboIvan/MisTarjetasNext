@@ -1,12 +1,16 @@
-import { BackButton } from "@/components/shared/back-button";
 import {
   CreditCard,
   Receipt,
   Folder,
   BarChart3,
+  Banknote,
+  CalendarDays,
   Lightbulb,
+  Smartphone,
+  Users,
   Sparkles,
 } from "lucide-react";
+import { SectionHeader } from "@/components/shared/section-header";
 
 export const metadata = { title: "Ayuda" };
 
@@ -22,37 +26,65 @@ const SECTIONS: Array<{
     icon: <CreditCard className="h-5 w-5" />,
     title: "Tus tarjetas",
     body:
-      "Agregá tantas tarjetas como necesites desde Más → Mis tarjetas → +. Para cada una indicá el banco, los últimos 4 dígitos, el color, el día de cierre y el día de vencimiento. La app calcula automáticamente el período actual y los próximos vencimientos. También podés crear tarjetas adicionales (extensiones) asociándolas a una titular.",
+      "Agregá tantas tarjetas como necesites desde Cuenta → Mis tarjetas → +. Para cada una indicá el banco, los últimos 4 dígitos, el color, el día de cierre y el día de vencimiento. La app calcula automáticamente el período actual y los próximos vencimientos. También podés cargar tarjetas adicionales (extensiones) con el nombre de quien la usa.",
     accent: [0.62, 0.2, 250], // azul
   },
   {
     icon: <Receipt className="h-5 w-5" />,
     title: "Cargar consumos",
     body:
-      "Desde el detalle de una tarjeta o desde la sección Movimientos podés registrar un consumo. Ingresá el comercio, el monto, las cuotas y opcionalmente el descuento o reintegro. Si activás descuento, la app calcula el precio final y el monto por cuota. Cada cuota se imputa al período correspondiente automáticamente.",
+      "Tocá el botón + de la barra de abajo, o entrá al detalle de una tarjeta, para registrar un consumo. Ingresá el comercio, el monto, las cuotas y opcionalmente el descuento o reintegro. Si activás descuento, la app calcula el precio final y el monto por cuota. Cada cuota se imputa al período correspondiente automáticamente. Todos tus consumos quedan en Movimientos.",
     accent: [0.74, 0.16, 70], // ámbar
+  },
+  {
+    icon: <Smartphone className="h-5 w-5" />,
+    title: "Comprobantes de Mercado Pago",
+    body:
+      "Con el Atajo de iOS podés compartir un comprobante de Mercado Pago a la app: se precargan el importe, el comercio, la fecha y el número de operación. Si configurás en Ajustes generales el % de comisión de cada red, al cargar el consumo aparece un tilde para sumarla.",
+    accent: [0.68, 0.15, 220], // celeste
+  },
+  {
+    icon: <CalendarDays className="h-5 w-5" />,
+    title: "Períodos y Resumen",
+    body:
+      "En la pestaña Períodos ves el período actual y los siguientes, con lo que debés de tarjetas y de préstamos y un gráfico de los últimos meses. Tocá un período para ver su detalle; la pestaña Resumen te lleva directo al actual. Desde ahí podés marcar cada pago como pagado.",
+    accent: [0.66, 0.19, 30], // coral
+  },
+  {
+    icon: <Banknote className="h-5 w-5" />,
+    title: "Préstamos",
+    body:
+      "Cargá tus préstamos con sus cuotas desde Cuenta → Mis préstamos. Podés marcar cada una como pagada y ajustar el monto, el vencimiento o el tipo de cambio de una cuota en particular. Las cuotas aparecen en Vencimientos y en Períodos junto con las tarjetas.",
+    accent: [0.66, 0.17, 145], // verde
+  },
+  {
+    icon: <Users className="h-5 w-5" />,
+    title: "Titulares",
+    body:
+      "Si llevás las tarjetas de más de una persona, creá un titular para cada una desde el selector del inicio. Al cambiar de titular, la app muestra sólo sus tarjetas, préstamos y vencimientos.",
+    accent: [0.6, 0.2, 330], // magenta
   },
   {
     icon: <Folder className="h-5 w-5" />,
     title: "Categorías",
     body:
-      "Cada consumo puede tener una categoría con emoji y color. Vienen categorías predefinidas (Comida, Transporte, etc.) y podés crear las tuyas desde Ajustes → Mis categorías. El emoji se puede tipear libremente — no estás limitado al teclado por defecto.",
+      "Cada consumo puede tener una categoría con emoji y color. Vienen categorías predefinidas (Comida, Transporte, etc.) y podés crear las tuyas desde Ajustes generales → Mis categorías. El emoji se puede tipear libremente — no estás limitado al teclado por defecto.",
     accent: [0.62, 0.22, 295], // violeta
   },
   {
     icon: <BarChart3 className="h-5 w-5" />,
     title: "Estadísticas",
     body:
-      "En la sección Estadísticas vas a ver el gasto del período por categoría, los meses con más movimiento y comparativas. También cada tarjeta tiene su propio panel de estadísticas con la utilización del límite, el saldo del período actual y la evolución mensual.",
+      "En la sección Estadísticas vas a ver el gasto del período por categoría, los meses con más consumos y comparativas. También cada tarjeta tiene su propio panel de estadísticas con la utilización del límite, el saldo del período actual y la evolución mensual.",
     accent: [0.65, 0.18, 160], // esmeralda
   },
   {
     icon: <Lightbulb className="h-5 w-5" />,
     title: "Tips rápidos",
     body:
-      "• Mantené apretada una tarjeta del homepage para acceder a Editar / Eliminar.\n" +
+      "• En el detalle de una tarjeta, el menú ⋯ tiene Editar, Bloquear y Eliminar.\n" +
       "• En consumos en cuotas, al editar una cuota específica podés cambiar solo ese importe sin afectar las demás.\n" +
-      "• Desde Ajustes podés exportar e importar un backup de tus datos en formato JSON, o bajar los consumos a CSV para abrirlos en Excel.\n" +
+      "• Desde Ajustes generales podés exportar e importar un backup de tus datos en formato JSON, o bajar los consumos a CSV para abrirlos en Excel.\n" +
       "• La app funciona como PWA: instalala en tu pantalla de inicio para acceder más rápido.",
     accent: [0.78, 0.17, 95], // amarillo
   },
@@ -212,7 +244,7 @@ function EffectCard({
 
   return (
     <article
-      className="relative overflow-hidden rounded-[18px] border p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+      className="relative overflow-hidden rounded-[20px] border p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
       style={{
         background: cardBackground,
         borderColor: a(0.25),
@@ -263,12 +295,7 @@ export default function HelpPage() {
         }}
       />
 
-      <div className="relative flex items-center gap-3">
-        <BackButton href="/more" />
-        <h1 className="font-display text-[24px] font-bold tracking-tight text-foreground">
-          Ayuda
-        </h1>
-      </div>
+      <SectionHeader title="Ayuda" />
 
       {/* Hero: gradient coral + glow secundario en magenta para variar */}
       <section

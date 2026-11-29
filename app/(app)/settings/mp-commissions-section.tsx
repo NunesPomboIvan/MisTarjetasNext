@@ -60,7 +60,7 @@ export function MpCommissionsSection({ initial, cardTypes }: MpCommissionsSectio
   }
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 space-y-3">
+    <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
       <div>
         <h2 className="font-semibold">Comisión de Mercado Pago</h2>
         <p className="text-xs text-muted-foreground">

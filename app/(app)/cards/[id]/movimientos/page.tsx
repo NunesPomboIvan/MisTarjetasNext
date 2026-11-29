@@ -120,7 +120,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
                   className="text-[13px] font-semibold tabular-nums text-foreground"
                 />
               </div>
-              <div className="overflow-hidden rounded-[18px] border border-border bg-card">
+              <div className="overflow-hidden rounded-[20px] border border-border bg-card">
                 {pendientes.map((exp, i) => (
                   <CardExpenseRow
                     key={exp.id}
@@ -150,7 +150,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
                     className="text-[13px] font-semibold tabular-nums text-foreground"
                   />
                 </div>
-                <div className="overflow-hidden rounded-[18px] border border-border bg-card">
+                <div className="overflow-hidden rounded-[20px] border border-border bg-card">
                   {items.map((exp, i) => (
                     <CardExpenseRow
                       key={exp.id}
@@ -169,7 +169,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
       {/* FAB agregar */}
       <Link
         href={`/expenses/new?card_id=${id}`}
-        aria-label="Nuevo movimiento"
+        aria-label="Nuevo consumo"
         className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[20px] gradient-primary text-white shadow-brand-glow transition-transform active:scale-95"
       >
         <Plus className="h-6 w-6" strokeWidth={2.5} />
