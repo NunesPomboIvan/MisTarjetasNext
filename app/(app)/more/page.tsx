@@ -11,6 +11,7 @@ import {
   Shield,
   ChevronRight,
 } from "lucide-react";
+import { differenceInCalendarDays, startOfDay } from "date-fns";
 import { SignOutButton } from "@/components/shared/sign-out-button";
 import {
   LocalUserName,
@@ -18,10 +19,118 @@ import {
   LocalUserInitial,
 } from "@/components/shared/local-user";
 import { StickyPageHeader } from "@/components/shared/sticky-page-header";
+import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
-import { capitalize } from "@/lib/utils";
+import { getCurrentPeriod, getNextPayment, parseLocalDate } from "@/lib/periods/calculate";
+import { capitalize, cn, nowInArgentina } from "@/lib/utils";
+import type { Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Cuenta" };
+
+/** Dato breve que se muestra a la derecha de una fila. */
+interface RowValue {
+  text: string;
+  /** Resalta el dato (cierra / vence hoy o mañana). */
+  urgent?: boolean;
+}
+
+/** "hoy" / "mañana" / "en N días". */
+function inDays(days: number): string {
+  if (days <= 0) return "hoy";
+  if (days === 1) return "mañana";
+  return `en ${days} días`;
+}
+
+/**
+ * Datos en vivo para las filas de Tarjetas y Préstamos: cantidad de
+ * tarjetas, próximo vencimiento (tarjeta o cuota de préstamo), próximo cierre
+ * y cantidad de préstamos. Mismos criterios que /pagos y /cierres, filtrado
+ * por el titular activo.
+ */
+async function getRowValues(activeTitularId: string | null | undefined) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return {};
+
+  let cardsQuery = supabase
+    .from("cards")
+    .select("*")
+    .eq("user_id", user.id)
+    .eq("archived", false);
+  if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
+
+  let loansQuery = supabase
+    .from("loans")
+    .select("*")
+    .eq("user_id", user.id)
+    .eq("archived", false);
+  if (activeTitularId) loansQuery = loansQuery.eq("titular_id", activeTitularId);
+
+  const [{ data: cards }, { data: expenses }, { data: loans }, { data: inst }] =
+    await Promise.all([
+      cardsQuery,
+      supabase.from("expenses").select("*").eq("user_id", user.id),
+      loansQuery,
+      supabase
+        .from("loan_installments")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("paid", false),
+    ]);
+
+  const allCards = (cards ?? []) as Card[];
+  const allExpenses = (expenses ?? []) as Expense[];
+  const allLoans = (loans ?? []) as Loan[];
+  const installments = (inst ?? []) as LoanInstallment[];
+  const todayStart = startOfDay(nowInArgentina());
+
+  const cardName = (c: Card) => c.bank?.trim() || c.name?.trim() || "Tarjeta";
+
+  // Próximo vencimiento: el más cercano entre tarjetas con saldo y cuotas
+  // impagas de préstamos activos.
+  let nextDue: { days: number; name: string } | null = null;
+  for (const card of allCards) {
+    const payment = getNextPayment(
+      card,
+      allExpenses.filter((e) => e.card_id === card.id)
+    );
+    if (!payment) continue;
+    const days = differenceInCalendarDays(payment.period.due, todayStart);
+    if (!nextDue || days < nextDue.days) nextDue = { days, name: cardName(card) };
+  }
+  const loanById = new Map(allLoans.map((l) => [l.id, l]));
+  for (const i of installments) {
+    const loan = loanById.get(i.loan_id);
+    if (!loan) continue;
+    const days = differenceInCalendarDays(parseLocalDate(i.due_date), todayStart);
+    if (days < 0) continue;
+    if (!nextDue || days < nextDue.days) nextDue = { days, name: loan.bank?.trim() || loan.description?.trim() || "Préstamo" };
+  }
+
+  // Próximo cierre: el período actual que termina antes.
+  let nextClose: { days: number; name: string } | null = null;
+  for (const card of allCards) {
+    const days = differenceInCalendarDays(getCurrentPeriod(card).end, todayStart);
+    if (!nextClose || days < nextClose.days) nextClose = { days, name: cardName(card) };
+  }
+
+  // Hoy o mañana se nombra la tarjeta ("Visa hoy"); más adelante, sólo el plazo.
+  const toValue = (x: { days: number; name: string } | null): RowValue | undefined =>
+    x
+      ? x.days <= 1
+        ? { text: `${x.name} ${inDays(x.days)}`, urgent: true }
+        : { text: inDays(x.days) }
+      : undefined;
+
+  return {
+    cards: allCards.length > 0 ? { text: String(allCards.length) } : undefined,
+    due: toValue(nextDue),
+    close: toValue(nextClose),
+    loans: allLoans.length > 0 ? { text: String(allLoans.length) } : undefined,
+  };
+}
 
 export default async function MorePage() {
   // Mismo origen que el saludo del inicio: el titular activo. Si no hay
@@ -32,6 +141,8 @@ export default async function MorePage() {
   const displayInitial = displayName
     ? displayName.charAt(0).toUpperCase()
     : null;
+
+  const values = await getRowValues(active?.id);
 
   return (
     <div className="space-y-5">
@@ -61,31 +172,88 @@ export default async function MorePage() {
 
       {/* Tarjetas: gestión (editar, archivar, reordenar), vencimientos y cierres */}
       <MoreSection title="Tarjetas">
-        <MoreRow href="/cards" icon={<CreditCard className="h-5 w-5" />} label="Mis tarjetas" />
-        <MoreRow href="/pagos" icon={<CalendarClock className="h-5 w-5" />} label="Vencimientos" />
-        <MoreRow href="/cierres" icon={<Lock className="h-5 w-5" />} label="Cierre de tarjetas" last />
+        <MoreRow
+          href="/cards"
+          icon={<CreditCard />}
+          color="#0A84FF"
+          label="Mis tarjetas"
+          subtitle="Editar, ordenar y archivar"
+          value={values.cards}
+        />
+        <MoreRow
+          href="/pagos"
+          icon={<CalendarClock />}
+          color="#FF9F0A"
+          label="Vencimientos"
+          subtitle="Cuándo pagás cada una"
+          value={values.due}
+        />
+        <MoreRow
+          href="/cierres"
+          icon={<Lock />}
+          color="#BF5AF2"
+          label="Cierre de tarjetas"
+          subtitle="Cuándo cierra cada una"
+          value={values.close}
+          last
+        />
       </MoreSection>
 
       <MoreSection title="Préstamos">
-        <MoreRow href="/prestamos" icon={<Banknote className="h-5 w-5" />} label="Mis préstamos" last />
+        <MoreRow
+          href="/prestamos"
+          icon={<Banknote />}
+          color="#30B158"
+          label="Mis préstamos"
+          subtitle="Cuotas y saldo pendiente"
+          value={values.loans}
+          last
+        />
       </MoreSection>
 
       {/* Herramientas: cosas de los datos / finanzas */}
       <MoreSection title="Herramientas">
-        <MoreRow href="/stats" icon={<BarChart3 className="h-5 w-5" />} label="Estadísticas" />
+        <MoreRow
+          href="/stats"
+          icon={<BarChart3 />}
+          color="#FF375F"
+          label="Estadísticas"
+          subtitle="En qué gastás y cómo evoluciona"
+        />
         <MoreRow
           href="/settings/tipo-cambio"
-          icon={<DollarSign className="h-5 w-5" />}
+          icon={<DollarSign />}
+          color="#32ADE6"
           label="Tipo de cambio"
+          subtitle="Cotización para consumos en dólares"
           last
         />
       </MoreSection>
 
       {/* Cuenta: ajustes y ayuda */}
       <MoreSection title="General">
-        <MoreRow href="/settings" icon={<Settings className="h-5 w-5" />} label="Ajustes generales" />
-        <MoreRow href="/security" icon={<Shield className="h-5 w-5" />} label="Privacidad y seguridad" />
-        <MoreRow href="/help" icon={<HelpCircle className="h-5 w-5" />} label="Ayuda" last />
+        <MoreRow
+          href="/settings"
+          icon={<Settings />}
+          color="#8E8E93"
+          label="Ajustes generales"
+          subtitle="Apariencia, categorías y datos"
+        />
+        <MoreRow
+          href="/security"
+          icon={<Shield />}
+          color="#5E5CE6"
+          label="Privacidad y seguridad"
+          subtitle="Biometría y código PIN"
+        />
+        <MoreRow
+          href="/help"
+          icon={<HelpCircle />}
+          color="#14B8A6"
+          label="Ayuda"
+          subtitle="Cómo usar la app"
+          last
+        />
       </MoreSection>
 
       <SignOutButton />
@@ -115,28 +283,74 @@ function MoreSection({
 function MoreRow({
   href,
   icon,
+  color,
   label,
+  subtitle,
+  value,
   last,
 }: {
   href: string;
   icon: React.ReactNode;
+  /** Color del cuadradito del ícono. */
+  color: string;
   label: string;
+  subtitle?: string;
+  value?: RowValue;
   last?: boolean;
 }) {
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/60"
-      style={{ borderBottom: last ? "none" : "1px solid var(--border)" }}
+      className="group flex items-center gap-3 pl-4 transition-colors hover:bg-muted/50 active:bg-muted/80"
     >
+      {/* Ícono: cuadrado redondeado de color con el dibujo en blanco */}
       <span
-        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-foreground/70"
-        style={{ background: "rgba(0,85,164,0.10)" }}
+        className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center rounded-[10px] text-white transition-transform duration-150 group-active:scale-90 [&>svg]:h-[18px] [&>svg]:w-[18px]"
+        style={{
+          background: `linear-gradient(180deg, color-mix(in srgb, ${color} 82%, white) 0%, ${color} 100%)`,
+          boxShadow: `0 4px 10px -4px ${color}, inset 0 1px 0 rgba(255,255,255,0.25)`,
+        }}
       >
         {icon}
       </span>
-      <span className="flex-1 text-[14px] font-medium text-foreground">{label}</span>
-      <ChevronRight className="h-4 w-4 text-muted-foreground" />
+
+      {/* Texto + dato + flecha. El separador vive acá para que arranque
+          después del ícono en vez de cruzar toda la fila. */}
+      <span
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-2 py-3 pr-4",
+          !last && "border-b border-border"
+        )}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-medium text-foreground">
+            {label}
+          </span>
+          {subtitle && (
+            <span className="block truncate text-[12px] text-muted-foreground">
+              {subtitle}
+            </span>
+          )}
+        </span>
+        {value && (
+          <span
+            className={cn(
+              "flex-shrink-0 text-[13px] tabular-nums",
+              value.urgent
+                ? "rounded-full px-2 py-0.5 font-semibold"
+                : "text-muted-foreground"
+            )}
+            style={
+              value.urgent
+                ? { color: "#FF9F0A", background: "rgba(255,159,10,0.14)" }
+                : undefined
+            }
+          >
+            {value.text}
+          </span>
+        )}
+        <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+      </span>
     </Link>
   );
 }
