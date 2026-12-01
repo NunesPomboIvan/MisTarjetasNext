@@ -138,6 +138,8 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
         ) : (
           expenses.slice(0, visibleCount).map((expense, i) => {
             const cat = expense.category;
+            const bg = cat?.color_bg ?? "#DCE6F2";
+            const fg = cat?.color_text ?? "#0055A4";
             const label = cardLabel(expense.card);
             const amount = expense.recurring ? expense.installment_amount : expense.total_amount;
             return (
@@ -148,11 +150,19 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
                   aria-label={`Ver consumo ${expense.description}`}
                   className="group flex w-full items-center gap-3 py-2.5 text-left"
                 >
+                  {/* Mismo badge "3D" que el listado de cada tarjeta
+                      (ExpenseItem): marco con luz + sombra y el emoji
+                      flotando con sombra propia. */}
                   <div
-                    className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-[17px]"
-                    style={{ background: cat ? cat.color_bg : "#0055A420" }}
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-[13px] text-[22px]"
+                    style={{
+                      background: `radial-gradient(130% 130% at 32% 24%, #ffffff 0%, ${bg} 72%, ${bg} 100%)`,
+                      boxShadow: `0 5px 12px -3px rgba(0,0,0,0.40), 0 2px 6px ${fg}40, inset 0 1px 1.5px rgba(255,255,255,0.95), inset 0 -2px 4px ${fg}26`,
+                    }}
                   >
-                    {cat?.emoji ?? "🧾"}
+                    <span style={{ filter: "drop-shadow(0 2px 2px rgba(0,0,0,0.28))" }}>
+                      {cat?.emoji ?? "🧾"}
+                    </span>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] font-semibold leading-tight text-foreground">
