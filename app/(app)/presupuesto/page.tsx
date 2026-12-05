@@ -1,19 +1,17 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
-import { computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
-import { computeBudget, isMonthKey } from "@/lib/budget/calculate";
-import { parseLocalDate } from "@/lib/periods/calculate";
-import { capitalize, formatDate, nowInArgentina } from "@/lib/utils";
+import { computeMonthlyTotals } from "@/lib/vencimientos";
+import { isMonthKey } from "@/lib/budget/calculate";
+import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
-import { BudgetView } from "@/components/budget/budget-view";
+import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import type {
   BudgetLine,
   Card,
-  Credit,
   Expense,
   Loan,
   LoanInstallment,
@@ -44,7 +42,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   const [
     { data: lines, error: linesError },
     { data: values },
-    { data: monthRow },
+    { data: monthRows },
     { data: credits },
     globalRate,
     { data: cards },
@@ -53,14 +51,11 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: installments },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
-    supabase.from("budget_values").select("line_id, amount").eq("user_id", userId).eq("month", month),
-    supabase
-      .from("budget_months")
-      .select("exchange_rate")
-      .eq("user_id", userId)
-      .eq("month", month)
-      .maybeSingle(),
-    supabase.from("credits").select("*").eq("user_id", userId).eq("month", month),
+    // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
+    // sin volver al servidor.
+    supabase.from("budget_values").select("line_id, month, amount").eq("user_id", userId),
+    supabase.from("budget_months").select("month, exchange_rate").eq("user_id", userId),
+    supabase.from("credits").select("amount, currency, month, collected").eq("user_id", userId),
     getGlobalExchangeRate(),
     cardsQuery,
     supabase.from("expenses").select("*").eq("user_id", userId),
@@ -68,7 +63,6 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     supabase.from("loan_installments").select("*").eq("user_id", userId),
   ]);
 
-  const monthLabel = capitalize(formatDate(parseLocalDate(`${month}-01`), "MMMM yyyy"));
   const header = (
     <SectionHeader
       title="Presupuesto"
@@ -106,73 +100,33 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     );
   }
 
-  const monthCredits = (credits ?? []) as Credit[];
-  const customRate = monthRow?.exchange_rate != null ? Number(monthRow.exchange_rate) : null;
-  const rate = customRate ?? globalRate?.rate ?? null;
-
-  const cardsLoans =
+  // Tarjetas + préstamos que vencen en cada mes.
+  const cardsLoansByMonth = Object.fromEntries(
     computeMonthlyTotals({
       cards: (cards ?? []) as Card[],
       expenses: (expenses ?? []) as Expense[],
       loans: (loans ?? []) as Loan[],
       allInstallments: (installments ?? []) as LoanInstallment[],
-    }).get(month) ?? 0;
+    })
+  );
 
-  const summary = computeBudget({
-    lines: allLines,
-    monthValues: new Map((values ?? []).map((v) => [v.line_id, Number(v.amount)])),
-    credits: monthCredits,
-    cardsLoans,
-    rate,
-  });
+  const rateByMonth: Record<string, number> = {};
+  for (const r of monthRows ?? []) {
+    if (r.exchange_rate != null) rateByMonth[r.month] = Number(r.exchange_rate);
+  }
 
   return (
     <div className="space-y-5">
       {header}
-
-      {/* Selector de mes */}
-      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
-        <MonthArrow href={`/presupuesto?m=${shiftMonthKey(month, -1)}`} label="Mes anterior">
-          <ChevronLeft className="h-5 w-5" />
-        </MonthArrow>
-        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
-        <MonthArrow href={`/presupuesto?m=${shiftMonthKey(month, 1)}`} label="Mes siguiente">
-          <ChevronRight className="h-5 w-5" />
-        </MonthArrow>
-      </nav>
-
       <BudgetView
-        month={month}
-        monthLabel={monthLabel}
-        summary={summary}
-        rate={rate}
-        customRate={customRate}
+        initialMonth={month}
+        lines={allLines}
+        values={(values ?? []).map((v) => ({ ...v, amount: Number(v.amount) }))}
+        credits={((credits ?? []) as BudgetCredit[]).map((c) => ({ ...c, amount: Number(c.amount) }))}
+        cardsLoansByMonth={cardsLoansByMonth}
+        rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
-        pendingCredits={monthCredits.filter((c) => !c.collected).length}
-        creditsCount={monthCredits.length}
       />
     </div>
-  );
-}
-
-function MonthArrow({
-  href,
-  label,
-  children,
-}: {
-  href: string;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      replace
-      scroll={false}
-      aria-label={label}
-      className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
-    >
-      {children}
-    </Link>
   );
 }

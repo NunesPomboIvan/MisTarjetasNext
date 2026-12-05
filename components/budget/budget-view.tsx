@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronRight, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { Button } from "@/components/ui/button";
@@ -15,38 +15,83 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { cn, formatCurrency } from "@/lib/utils";
-import type { BudgetRow, BudgetSummary } from "@/lib/budget/calculate";
+import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
+import { computeBudget, type BudgetRow } from "@/lib/budget/calculate";
+import { parseLocalDate } from "@/lib/periods/calculate";
+import { shiftMonthKey } from "@/lib/vencimientos";
+import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
+
+export interface BudgetCredit {
+  amount: number;
+  currency: Currency;
+  month: string;
+  collected: boolean;
+}
 
 interface BudgetViewProps {
-  month: string;
-  monthLabel: string;
-  summary: BudgetSummary;
-  /** TC efectivo del mes (propio o general). */
-  rate: number | null;
-  /** TC propio del mes, si lo tiene. */
-  customRate: number | null;
+  /** Mes inicial ("YYYY-MM"), de la URL o el actual. */
+  initialMonth: string;
+  lines: BudgetLine[];
+  /** Montos propios de cada mes, de todos los meses. */
+  values: { line_id: string; month: string; amount: number }[];
+  credits: BudgetCredit[];
+  /** Tarjetas + préstamos que vencen en cada mes. */
+  cardsLoansByMonth: Record<string, number>;
+  /** TC propio de cada mes que lo tenga. */
+  rateByMonth: Record<string, number>;
   globalRate: number | null;
-  pendingCredits: number;
-  creditsCount: number;
 }
 
 type Editing = { kind: "line"; row: BudgetRow } | { kind: "rate" } | null;
 
 const fmtPct = (n: number) => `${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 const fmtMoney = (n: number, currency: "ARS" | "USD" = "ARS") => formatCurrency(n, currency);
+const monthLabelOf = (key: string) =>
+  capitalize(formatDate(parseLocalDate(`${key}-01`), "MMMM yyyy"));
 
+/**
+ * Presupuesto de un mes. Recibe los datos de TODOS los meses y calcula el
+ * visible en el cliente: cambiar de mes es instantáneo, sin ir al servidor.
+ */
 export function BudgetView({
-  month,
-  monthLabel,
-  summary: s,
-  rate,
-  customRate,
+  initialMonth,
+  lines,
+  values,
+  credits,
+  cardsLoansByMonth,
+  rateByMonth,
   globalRate,
-  pendingCredits,
-  creditsCount,
 }: BudgetViewProps) {
   const [editing, setEditing] = useState<Editing>(null);
+  const [month, setMonth] = useState(initialMonth);
+  const monthLabel = monthLabelOf(month);
+
+  const customRate = rateByMonth[month] ?? null;
+  const rate = customRate ?? globalRate;
+  const monthCredits = credits.filter((c) => c.month === month);
+  const pendingCredits = monthCredits.filter((c) => !c.collected).length;
+  const creditsCount = monthCredits.length;
+
+  const s = useMemo(
+    () =>
+      computeBudget({
+        lines,
+        monthValues: new Map(
+          values.filter((v) => v.month === month).map((v) => [v.line_id, v.amount])
+        ),
+        credits: credits.filter((c) => c.month === month),
+        cardsLoans: cardsLoansByMonth[month] ?? 0,
+        rate,
+      }),
+    [lines, values, credits, cardsLoansByMonth, month, rate]
+  );
+
+  function goTo(delta: number) {
+    const next = shiftMonthKey(month, delta);
+    setMonth(next);
+    // La URL refleja el mes (para volver o recargar) sin navegar.
+    window.history.replaceState(null, "", `/presupuesto?m=${next}`);
+  }
 
   const creditsSubtitle =
     creditsCount === 0
@@ -57,6 +102,17 @@ export function BudgetView({
 
   return (
     <>
+      {/* Selector de mes */}
+      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
+        <MonthArrow label="Mes anterior" onClick={() => goTo(-1)}>
+          <ChevronLeft className="h-5 w-5" />
+        </MonthArrow>
+        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
+        <MonthArrow label="Mes siguiente" onClick={() => goTo(1)}>
+          <ChevronRight className="h-5 w-5" />
+        </MonthArrow>
+      </nav>
+
       {/* Resumen */}
       <section className="glass-card rounded-[20px] px-5 py-[18px]">
         <p className="text-[12px] font-medium text-muted-foreground">Disponible del mes</p>
@@ -152,6 +208,27 @@ export function BudgetView({
         onClose={() => setEditing(null)}
       />
     </>
+  );
+}
+
+function MonthArrow({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
+    >
+      {children}
+    </button>
   );
 }
 
