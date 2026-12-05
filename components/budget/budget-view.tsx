@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import { setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
+import { ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
+import { addBudgetEntry, setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { fieldOption } from "@/components/shared/field-styles";
 import {
   Sheet,
   SheetContent,
@@ -42,7 +45,11 @@ interface BudgetViewProps {
   globalRate: number | null;
 }
 
-type Editing = { kind: "line"; row: BudgetRow } | { kind: "rate" } | null;
+type Editing =
+  | { kind: "line"; row: BudgetRow }
+  | { kind: "rate" }
+  | { kind: "add"; lineKind: "income" | "expense" }
+  | null;
 
 const fmtPct = (n: number) => `${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 const fmtMoney = (n: number, currency: "ARS" | "USD" = "ARS") => formatCurrency(n, currency);
@@ -85,6 +92,15 @@ export function BudgetView({
       }),
     [lines, values, credits, cardsLoansByMonth, month, rate]
   );
+
+  // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
+  // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
+  const withValues = useMemo(() => new Set(values.map((v) => v.line_id)), [values]);
+  const visible = (r: BudgetRow) =>
+    r.custom || Number(r.line.default_amount) !== 0 || !withValues.has(r.line.id);
+  const incomes = s.incomes.filter(visible);
+  const expenses = s.expenses.filter(visible);
+  const incomeTotal = incomes.reduce((sum, r) => sum + r.ars, 0);
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -134,9 +150,17 @@ export function BudgetView({
       </section>
 
       <BudgetSection title="Ingresos" total={s.totalIncome} sign="+">
-        {s.incomes.map((r) => (
-          <LineRow key={r.line.id} row={r} sign="+" onClick={() => setEditing({ kind: "line", row: r })} />
+        {incomes.map((r) => (
+          <LineRow
+            key={r.line.id}
+            row={r}
+            sign="+"
+            // Con varias fuentes, cuánto pesa cada una.
+            share={incomes.length > 1 && incomeTotal > 0 ? (r.ars / incomeTotal) * 100 : undefined}
+            onClick={() => setEditing({ kind: "line", row: r })}
+          />
         ))}
+        <AddRow label="Agregar ingreso" onClick={() => setEditing({ kind: "add", lineKind: "income" })} />
         <AutoRow
           href="/creditos"
           label="Créditos"
@@ -154,9 +178,10 @@ export function BudgetView({
           amount={s.cardsLoans}
           sign="−"
         />
-        {s.expenses.map((r) => (
+        {expenses.map((r) => (
           <LineRow key={r.line.id} row={r} sign="−" onClick={() => setEditing({ kind: "line", row: r })} />
         ))}
+        <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
       </BudgetSection>
 
       <BudgetSection title="Destino del disponible">
@@ -205,6 +230,15 @@ export function BudgetView({
         monthLabel={monthLabel}
         customRate={customRate}
         globalRate={globalRate}
+        onClose={() => setEditing(null)}
+      />
+
+      <AddEntrySheet
+        key={editing?.kind === "add" ? `add-${editing.lineKind}` : "add-none"}
+        lineKind={editing?.kind === "add" ? editing.lineKind : null}
+        lines={lines}
+        month={month}
+        monthLabel={monthLabel}
         onClose={() => setEditing(null)}
       />
     </>
@@ -343,16 +377,20 @@ function LineRow({
   row,
   sign,
   pct,
+  share,
   onClick,
 }: {
   row: BudgetRow;
   sign?: "+" | "−";
   pct?: number;
+  /** % del total de ingresos. */
+  share?: number;
   onClick: () => void;
 }) {
   const usd = row.line.currency === "USD";
   const subtitle = [
     usd ? `≈ ${fmtMoney(row.ars)}` : null,
+    share != null ? `${Math.round(share)}% de los ingresos` : null,
     row.custom ? "Sólo este mes" : null,
   ]
     .filter(Boolean)
@@ -366,6 +404,19 @@ function LineRow({
       pct={pct}
       onClick={onClick}
     />
+  );
+}
+
+function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-2 px-4 py-3 text-[14px] font-medium text-primary transition-colors hover:bg-muted/50"
+    >
+      <Plus className="h-4 w-4" />
+      {label}
+    </button>
   );
 }
 
@@ -442,7 +493,10 @@ function AmountSheet({
   const busy = pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null;
 
   return (
-    <Sheet open={editing != null} onOpenChange={(o) => !o && onClose()}>
+    <Sheet
+      open={editing != null && editing.kind !== "add"}
+      onOpenChange={(o) => !o && onClose()}
+    >
       <SheetContent side="bottom" className="rounded-t-3xl pb-[env(safe-area-inset-bottom)]">
         <SheetHeader>
           <SheetTitle>{row ? row.line.name : "Tipo de cambio"}</SheetTitle>
@@ -489,7 +543,9 @@ function AmountSheet({
                   disabled={pending}
                   onClick={() => run(() => setBudgetAmount(row.line.id, month, null, "month"))}
                 >
-                  Volver al monto fijo
+                  {Number(row.line.default_amount) === 0
+                    ? `Quitar de ${monthLabel}`
+                    : "Volver al monto fijo"}
                 </Button>
               )}
             </>
@@ -515,6 +571,147 @@ function AmountSheet({
               )}
             </>
           )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Alta rápida de una fuente de ingreso o un gasto, fijo u ocasional. */
+function AddEntrySheet({
+  lineKind,
+  lines,
+  month,
+  monthLabel,
+  onClose,
+}: {
+  lineKind: "income" | "expense" | null;
+  lines: BudgetLine[];
+  month: string;
+  monthLabel: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [name, setName] = useState("");
+  const [currency, setCurrency] = useState<Currency>("ARS");
+  const [amount, setAmount] = useState<number | undefined>();
+  const [scope, setScope] = useState<"month" | "fixed">("fixed");
+
+  const isIncome = lineKind === "income";
+  const sameKind = lines.filter((l) => l.kind === lineKind && !l.archived);
+  // Si el nombre es uno que ya existe, se carga en ese renglón (con su moneda).
+  const existing = sameKind.find(
+    (l) => l.name.trim().toLocaleLowerCase("es") === name.trim().toLocaleLowerCase("es")
+  );
+  const effectiveCurrency = existing?.currency ?? currency;
+
+  function save() {
+    if (!lineKind) return;
+    startTransition(async () => {
+      const r = await addBudgetEntry({
+        name,
+        kind: lineKind,
+        currency: effectiveCurrency,
+        amount: amount ?? 0,
+        month,
+        scope,
+      });
+      if (!r.success) {
+        toast.error(r.error);
+        return;
+      }
+      onClose();
+      router.refresh();
+    });
+  }
+
+  return (
+    <Sheet open={lineKind != null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+      >
+        <SheetHeader>
+          <SheetTitle>{isIncome ? "Nuevo ingreso" : "Nuevo gasto"}</SheetTitle>
+          <SheetDescription>
+            {isIncome
+              ? "Sueldo, honorarios, alquiler que cobrás, aguinaldo, un bono…"
+              : "Un gasto fijo nuevo o uno puntual de este mes."}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="space-y-4 px-4 pb-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="entry-name">{isIncome ? "Fuente" : "Gasto"}</Label>
+            <Input
+              id="entry-name"
+              list="entry-names"
+              value={name}
+              maxLength={40}
+              placeholder={isIncome ? "Ej: Sueldo, Aguinaldo" : "Ej: Seguro del auto"}
+              onChange={(e) => setName(e.target.value)}
+              className="h-10"
+              autoFocus
+            />
+            <datalist id="entry-names">
+              {sameKind.map((l) => (
+                <option key={l.id} value={l.name} />
+              ))}
+            </datalist>
+            {existing && (
+              <p className="text-[12px] text-muted-foreground">
+                Ya existe: se carga en ese renglón.
+              </p>
+            )}
+          </div>
+
+          {!existing && (
+            <div className="grid grid-cols-2 gap-2">
+              {(["ARS", "USD"] as const).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={cn(fieldOption(currency === c), "text-center")}
+                  onClick={() => setCurrency(c)}
+                >
+                  {c === "ARS" ? "Pesos" : "Dólares"}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <Label>Monto</Label>
+            <AmountInput
+              value={amount}
+              onChange={setAmount}
+              prefix={effectiveCurrency === "USD" ? "u$s" : "$"}
+              size="lg"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className={cn(fieldOption(scope === "fixed"), "text-center")}
+              onClick={() => setScope("fixed")}
+            >
+              Todos los meses
+            </button>
+            <button
+              type="button"
+              className={cn(fieldOption(scope === "month"), "text-center")}
+              onClick={() => setScope("month")}
+            >
+              Sólo {monthLabel}
+            </button>
+          </div>
+
+          <Button className="btn-glass-primary h-10 w-full" disabled={pending} onClick={save}>
+            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Agregar
+          </Button>
         </div>
       </SheetContent>
     </Sheet>

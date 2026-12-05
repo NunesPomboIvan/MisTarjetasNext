@@ -167,6 +167,72 @@ export async function setBudgetAmount(
   return done(error);
 }
 
+export interface BudgetEntryInput {
+  name: string;
+  kind: "income" | "expense";
+  currency: Currency;
+  amount: number;
+  month: string;
+  /** "fixed" = todos los meses; "month" = sólo este mes (ocasional). */
+  scope: "month" | "fixed";
+}
+
+/**
+ * Alta rápida desde el presupuesto: una fuente de ingreso o un gasto.
+ * Si ya existe un renglón del mismo tipo con ese nombre (ej. "Aguinaldo" que
+ * se usó en junio), se reusa en vez de duplicarlo.
+ */
+export async function addBudgetEntry(input: BudgetEntryInput): Promise<BudgetResult> {
+  const name = input.name.trim();
+  if (!name) return { success: false, error: "Poné un nombre" };
+  if (name.length > 40) return { success: false, error: "Máximo 40 caracteres" };
+  if (!isMonthKey(input.month)) return { success: false, error: "Mes inválido" };
+  if (!(input.amount > 0)) return { success: false, error: "Ingresá un monto mayor a 0" };
+  if (!["income", "expense"].includes(input.kind)) return { success: false, error: "Tipo inválido" };
+  if (!["ARS", "USD"].includes(input.currency)) return { success: false, error: "Moneda inválida" };
+
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { data: existing } = await supabase
+    .from("budget_lines")
+    .select("id, name")
+    .eq("user_id", userId)
+    .eq("kind", input.kind)
+    .eq("archived", false);
+  const match = (existing ?? []).find(
+    (l) => l.name.trim().toLocaleLowerCase("es") === name.toLocaleLowerCase("es")
+  );
+
+  let lineId = match?.id;
+  if (!lineId) {
+    const { data: last } = await supabase
+      .from("budget_lines")
+      .select("sort_order")
+      .eq("user_id", userId)
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const { data: created, error } = await supabase
+      .from("budget_lines")
+      .insert({
+        user_id: userId,
+        name,
+        kind: input.kind,
+        currency: input.currency,
+        default_amount: input.scope === "fixed" ? input.amount : 0,
+        sort_order: (last?.sort_order ?? -1) + 1,
+      })
+      .select("id")
+      .single();
+    if (error) return done(error);
+    if (input.scope === "fixed") return done(null);
+    lineId = created.id;
+  }
+
+  return setBudgetAmount(lineId, input.month, input.amount, input.scope);
+}
+
 /** TC propio del mes. null = usar el TC general. */
 export async function setBudgetMonthRate(month: string, rate: number | null): Promise<BudgetResult> {
   if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
