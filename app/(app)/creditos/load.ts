@@ -1,0 +1,47 @@
+import { createClient } from "@/lib/supabase/server";
+import { getGlobalExchangeRate } from "@/lib/exchange/server";
+import { expandCredits } from "@/lib/credits/expand";
+import { formatDate, nowInArgentina } from "@/lib/utils";
+import type { Credit, CreditPayment } from "@/lib/supabase/database.types";
+
+/**
+ * Créditos desplegados en cobros por mes para las pantallas de Créditos:
+ * los únicos y cuotas, todos; los mensuales, mes a mes hasta el actual.
+ */
+export async function loadCreditOccurrences() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const [{ data, error }, { data: payments }, global] = await Promise.all([
+    supabase
+      .from("credits")
+      .select("*")
+      .eq("user_id", user!.id)
+      .order("month")
+      .order("installment")
+      .order("created_at"),
+    // Sin la migración 0019 la tabla no existe: data null → sin cobros mensuales.
+    supabase.from("credit_payments").select("credit_id, month, collected_date").eq("user_id", user!.id),
+    getGlobalExchangeRate(),
+  ]);
+
+  const credits = (data ?? []) as Credit[];
+  const currentMonth = formatDate(nowInArgentina(), "yyyy-MM");
+  const occurrences = expandCredits(
+    credits,
+    (payments ?? []) as Pick<CreditPayment, "credit_id" | "month" | "collected_date">[],
+    "2000-01",
+    currentMonth,
+    true
+  );
+
+  return {
+    error,
+    occurrences,
+    debtors: [...new Set(credits.map((c) => c.debtor.trim()))].sort(),
+    rate: global?.rate ?? null,
+    currentMonth,
+  };
+}

@@ -4,11 +4,12 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
   setCreditCollected,
+  setCreditMonthCollected,
   updateCredit,
   type CreditInput,
 } from "@/actions/credits";
@@ -31,6 +32,7 @@ import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { Credit } from "@/lib/supabase/database.types";
+import type { CreditOccurrence } from "@/lib/credits/expand";
 
 type Filter = "pending" | "collected";
 type Editing = { credit: Credit | null } | null;
@@ -50,15 +52,18 @@ interface Person {
   nextMonth: string | null;
 }
 
-function groupByPerson(credits: Credit[], rate: number | null): Person[] {
+const occArs = (o: CreditOccurrence, rate: number | null) =>
+  toArsAmount(Number(o.credit.amount), o.credit.currency, rate);
+
+function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Person[] {
   const map = new Map<string, Person>();
-  for (const c of credits) {
-    const debtor = c.debtor.trim();
+  for (const o of occurrences) {
+    const debtor = o.credit.debtor.trim();
     const p = map.get(debtor) ?? { debtor, pending: 0, pendingCount: 0, nextMonth: null };
-    if (!c.collected) {
-      p.pending += toArsAmount(Number(c.amount), c.currency, rate);
+    if (!o.collected) {
+      p.pending += occArs(o, rate);
       p.pendingCount += 1;
-      if (!p.nextMonth || c.month < p.nextMonth) p.nextMonth = c.month;
+      if (!p.nextMonth || o.month < p.nextMonth) p.nextMonth = o.month;
     }
     map.set(debtor, p);
   }
@@ -68,24 +73,25 @@ function groupByPerson(credits: Credit[], rate: number | null): Person[] {
 }
 
 interface CreditsPeopleViewProps {
-  credits: Credit[];
+  /** Cobros por mes (los mensuales, hasta este mes). */
+  occurrences: CreditOccurrence[];
   /** TC general, para sumar los créditos en USD. */
   rate: number | null;
   currentMonth: string;
 }
 
 /** Pantalla principal: las personas que te deben y cuánto. */
-export function CreditsPeopleView({ credits, rate, currentMonth }: CreditsPeopleViewProps) {
+export function CreditsPeopleView({ occurrences, rate, currentMonth }: CreditsPeopleViewProps) {
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
 
-  const people = useMemo(() => groupByPerson(credits, rate), [credits, rate]);
+  const people = useMemo(() => groupByPerson(occurrences, rate), [occurrences, rate]);
   const owing = people.filter((p) => p.pendingCount > 0);
   const settled = people.filter((p) => p.pendingCount === 0);
   const totalPending = owing.reduce((s, p) => s + p.pending, 0);
-  const thisMonth = credits
-    .filter((c) => !c.collected && c.month <= currentMonth)
-    .reduce((s, c) => s + toArsAmount(Number(c.amount), c.currency, rate), 0);
+  const thisMonth = occurrences
+    .filter((o) => !o.collected && o.month <= currentMonth)
+    .reduce((s, o) => s + occArs(o, rate), 0);
 
   return (
     <>
@@ -199,8 +205,8 @@ function PeopleSection({
 
 interface CreditsPersonViewProps {
   debtor: string;
-  /** Créditos de esta persona. */
-  credits: Credit[];
+  /** Cobros de esta persona (los mensuales, hasta este mes). */
+  occurrences: CreditOccurrence[];
   /** Todos los nombres, para el autocompletado al editar. */
   debtors: string[];
   rate: number | null;
@@ -210,7 +216,7 @@ interface CreditsPersonViewProps {
 /** Detalle de una persona: sus créditos, cobrar y cargar nuevos. */
 export function CreditsPersonView({
   debtor,
-  credits,
+  occurrences,
   debtors,
   rate,
   currentMonth,
@@ -219,12 +225,19 @@ export function CreditsPersonView({
   const [filter, setFilter] = useState<Filter>("pending");
   const [editing, setEditing] = useState<Editing>(null);
 
-  const pending = credits.filter((c) => !c.collected);
-  const totalPending = pending.reduce(
-    (s, c) => s + toArsAmount(Number(c.amount), c.currency, rate),
-    0
-  );
-  const visible = credits.filter((c) => (filter === "pending" ? !c.collected : c.collected));
+  const pending = occurrences.filter((o) => !o.collected);
+  const totalPending = pending.reduce((s, o) => s + occArs(o, rate), 0);
+  // Cobrados: los más recientes primero.
+  const visible =
+    filter === "pending"
+      ? pending
+      : occurrences.filter((o) => o.collected).reverse();
+  // Créditos mensuales activos de esta persona.
+  const monthly = [
+    ...new Map(
+      occurrences.filter((o) => o.credit.recurring).map((o) => [o.credit.id, o.credit])
+    ).values(),
+  ];
 
   return (
     <>
@@ -247,6 +260,38 @@ export function CreditsPersonView({
         </Button>
       </section>
 
+      {monthly.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+            Todos los meses
+          </h2>
+          <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+            {monthly.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setEditing({ credit: c })}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
+              >
+                <Repeat className="h-4 w-4 flex-shrink-0 text-primary" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium text-foreground">
+                    {c.description || "Mensual"}
+                  </span>
+                  <span className="block truncate text-[12px] text-muted-foreground">
+                    Desde {monthName(c.month)}
+                    {c.end_month ? ` hasta ${monthName(c.end_month)}` : " · sin fin"}
+                  </span>
+                </span>
+                <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
+                  {formatCurrency(Number(c.amount), c.currency)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <TypeSwitch
         options={[
           { value: "pending", label: "Pendientes" },
@@ -263,12 +308,12 @@ export function CreditsPersonView({
         </p>
       ) : (
         <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
-          {visible.map((c) => (
+          {visible.map((o) => (
             <CreditRow
-              key={c.id}
-              credit={c}
-              overdue={!c.collected && c.month < currentMonth}
-              onEdit={() => setEditing({ credit: c })}
+              key={o.key}
+              occ={o}
+              overdue={!o.collected && o.month < currentMonth}
+              onEdit={() => setEditing({ credit: o.credit })}
             />
           ))}
         </div>
@@ -291,20 +336,24 @@ export function CreditsPersonView({
 }
 
 function CreditRow({
-  credit: c,
+  occ,
   overdue,
   onEdit,
 }: {
-  credit: Credit;
+  occ: CreditOccurrence;
   overdue: boolean;
   onEdit: () => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const c = occ.credit;
 
   function toggle() {
     startTransition(async () => {
-      const r = await setCreditCollected(c.id, !c.collected);
+      // Mensual: se marca ese mes; único / cuota: el crédito.
+      const r = c.recurring
+        ? await setCreditMonthCollected(c.id, occ.month, !occ.collected)
+        : await setCreditCollected(c.id, !occ.collected);
       if (!r.success) toast.error(r.error);
       else router.refresh();
     });
@@ -313,6 +362,7 @@ function CreditRow({
   const detail = [
     c.description,
     c.installments ? `Cuota ${c.installment}/${c.installments}` : null,
+    c.recurring ? "Mensual" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -323,10 +373,10 @@ function CreditRow({
         type="button"
         onClick={toggle}
         disabled={pending}
-        aria-label={c.collected ? "Marcar como pendiente" : "Marcar como cobrado"}
+        aria-label={occ.collected ? "Marcar como pendiente" : "Marcar como cobrado"}
         className={cn(
           "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors",
-          c.collected
+          occ.collected
             ? "border-emerald-500 bg-emerald-500 text-white"
             : "border-muted-foreground/40 text-transparent hover:border-emerald-500"
         )}
@@ -348,15 +398,15 @@ function CreditRow({
               overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
             )}
           >
-            {c.collected && c.collected_date
-              ? `Cobrado el ${formatDate(parseLocalDate(c.collected_date), "dd/MM/yyyy")}`
-              : `${overdue ? "Vencido · " : ""}${monthName(c.month)}`}
+            {occ.collected && occ.collectedDate
+              ? `${monthName(occ.month)} · cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
+              : `${overdue ? "Vencido · " : ""}${monthName(occ.month)}`}
           </span>
         </span>
         <span
           className={cn(
             "flex-shrink-0 text-[14px] font-semibold tabular-nums",
-            c.collected ? "text-muted-foreground line-through" : "text-foreground"
+            occ.collected ? "text-muted-foreground line-through" : "text-foreground"
           )}
         >
           {formatCurrency(Number(c.amount), c.currency)}
@@ -394,8 +444,12 @@ function CreditSheet({
     currency: credit?.currency ?? "ARS",
     month: credit?.month ?? currentMonth,
     installments: 1,
+    endMonth: credit?.end_month ?? null,
   });
   const set = (patch: Partial<CreditInput>) => setForm((f) => ({ ...f, ...patch }));
+  // Cómo se cobra (sólo al crear): una vez, en cuotas o todos los meses.
+  const [mode, setMode] = useState<"once" | "installments" | "monthly">("once");
+  const monthly = credit ? credit.recurring : mode === "monthly";
 
   function run(action: () => Promise<{ success: boolean; error?: string }>, after?: () => void) {
     startTransition(async () => {
@@ -411,7 +465,8 @@ function CreditSheet({
     });
   }
 
-  const n = form.installments ?? 1;
+  const n = mode === "installments" ? (form.installments ?? 2) : 1;
+  const payload: CreditInput = { ...form, installments: n, recurring: !credit && monthly };
 
   return (
     <>
@@ -470,7 +525,7 @@ function CreditSheet({
             </div>
 
             <div className="space-y-1.5">
-              <Label>{n > 1 ? "Monto de cada cuota" : "Monto"}</Label>
+              <Label>{n > 1 ? "Monto de cada cuota" : monthly ? "Monto por mes" : "Monto"}</Label>
               <AmountInput
                 value={form.amount}
                 onChange={(v) => set({ amount: v ?? 0 })}
@@ -479,11 +534,35 @@ function CreditSheet({
               />
             </div>
 
+            {!credit && (
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["once", "Una vez"],
+                    ["installments", "En cuotas"],
+                    ["monthly", "Todos los meses"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={cn(fieldOption(mode === value), "px-1 text-center text-[12px]")}
+                    onClick={() => {
+                      setMode(value);
+                      if (value === "installments" && (form.installments ?? 1) < 2) set({ installments: 2 });
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Selectores propios en vez de <input type="month"/"number">: en
                 iPhone el de mes nativo es más ancho y se montaba sobre Cuotas. */}
-            <div className={cn("grid gap-2", credit ? "grid-cols-1" : "grid-cols-2")}>
+            <div className={cn("grid gap-2", mode === "installments" && !credit ? "grid-cols-2" : "grid-cols-1")}>
               <div className="min-w-0 space-y-1.5">
-                <Label>{n > 1 ? "Primera cuota" : "Mes de cobro"}</Label>
+                <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : "Mes de cobro"}</Label>
                 <Stepper
                   value={monthName(form.month)}
                   onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
@@ -492,14 +571,14 @@ function CreditSheet({
                   nextLabel="Mes siguiente"
                 />
               </div>
-              {!credit && (
+              {!credit && mode === "installments" && (
                 <div className="min-w-0 space-y-1.5">
                   <Label>Cuotas</Label>
                   <Stepper
                     value={String(n)}
-                    onPrev={() => set({ installments: Math.max(1, n - 1) })}
+                    onPrev={() => set({ installments: Math.max(2, n - 1) })}
                     onNext={() => set({ installments: Math.min(60, n + 1) })}
-                    prevDisabled={n <= 1}
+                    prevDisabled={n <= 2}
                     nextDisabled={n >= 60}
                     prevLabel="Menos cuotas"
                     nextLabel="Más cuotas"
@@ -508,6 +587,46 @@ function CreditSheet({
                 </div>
               )}
             </div>
+
+            {/* Mensual existente: hasta cuándo se repite. */}
+            {credit?.recurring && (
+              <div className="space-y-1.5">
+                <Label>Hasta</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className={cn(fieldOption(form.endMonth == null), "text-center")}
+                    onClick={() => set({ endMonth: null })}
+                  >
+                    Sin fin
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(fieldOption(form.endMonth != null), "text-center")}
+                    onClick={() => set({ endMonth: form.endMonth ?? (currentMonth < form.month ? form.month : currentMonth) })}
+                  >
+                    Hasta un mes
+                  </button>
+                </div>
+                {form.endMonth != null && (
+                  <Stepper
+                    value={monthName(form.endMonth)}
+                    onPrev={() => set({ endMonth: shiftMonthKey(form.endMonth!, -1) })}
+                    onNext={() => set({ endMonth: shiftMonthKey(form.endMonth!, 1) })}
+                    prevDisabled={form.endMonth <= form.month}
+                    prevLabel="Mes anterior"
+                    nextLabel="Mes siguiente"
+                  />
+                )}
+              </div>
+            )}
+
+            {monthly && !credit && (
+              <p className="text-[12px] text-muted-foreground">
+                Se repite todos los meses y cada mes lo marcás como cobrado. Podés ponerle un
+                último mes cuando quieras.
+              </p>
+            )}
 
             {!credit && n > 1 && form.amount > 0 && (
               <p className="text-[12px] text-muted-foreground">
@@ -523,7 +642,7 @@ function CreditSheet({
               disabled={pending}
               onClick={() =>
                 run(
-                  () => (credit ? updateCredit(credit.id, form) : createCredit(form)),
+                  () => (credit ? updateCredit(credit.id, payload) : createCredit(payload)),
                   () => onSaved?.(form.debtor)
                 )
               }
@@ -550,7 +669,11 @@ function CreditSheet({
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="Eliminar crédito"
-        description={`${credit?.debtor ?? ""}: ${credit ? formatCurrency(Number(credit.amount), credit.currency) : ""}`}
+        description={
+          credit?.recurring
+            ? `${credit.debtor}: se borra el crédito mensual con todos sus meses, también los cobrados. Si sólo dejó de pagarte, mejor ponele un último mes.`
+            : `${credit?.debtor ?? ""}: ${credit ? formatCurrency(Number(credit.amount), credit.currency) : ""}`
+        }
         pending={pending}
         {...(credit?.group_id
           ? {

@@ -3,7 +3,8 @@ import { SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
-import { computeMonthlyTotals } from "@/lib/vencimientos";
+import { computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
+import { expandCredits } from "@/lib/credits/expand";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
@@ -12,6 +13,8 @@ import { BudgetEmpty } from "@/components/budget/budget-empty";
 import type {
   BudgetLine,
   Card,
+  Credit,
+  CreditPayment,
   Expense,
   Loan,
   LoanInstallment,
@@ -44,6 +47,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: values },
     { data: monthRows },
     { data: credits },
+    { data: creditPayments },
     globalRate,
     { data: cards },
     { data: expenses },
@@ -55,7 +59,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // sin volver al servidor.
     supabase.from("budget_values").select("line_id, month, amount").eq("user_id", userId),
     supabase.from("budget_months").select("month, exchange_rate").eq("user_id", userId),
-    supabase.from("credits").select("amount, currency, month, collected").eq("user_id", userId),
+    supabase.from("credits").select("*").eq("user_id", userId),
+    // Sin la migración 0019 no existe: data null → sin meses cobrados.
+    supabase.from("credit_payments").select("credit_id, month, collected_date").eq("user_id", userId),
     getGlobalExchangeRate(),
     cardsQuery,
     supabase.from("expenses").select("*").eq("user_id", userId),
@@ -110,6 +116,21 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     })
   );
 
+  // Créditos por mes (los mensuales, desplegados 3 años para cada lado).
+  const today = formatDate(nowInArgentina(), "yyyy-MM");
+  const budgetCredits: BudgetCredit[] = expandCredits(
+    (credits ?? []) as Credit[],
+    (creditPayments ?? []) as Pick<CreditPayment, "credit_id" | "month" | "collected_date">[],
+    shiftMonthKey(today, -36),
+    shiftMonthKey(today, 36),
+    true
+  ).map((o) => ({
+    amount: Number(o.credit.amount),
+    currency: o.credit.currency,
+    month: o.month,
+    collected: o.collected,
+  }));
+
   const rateByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
     if (r.exchange_rate != null) rateByMonth[r.month] = Number(r.exchange_rate);
@@ -122,7 +143,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         initialMonth={month}
         lines={allLines}
         values={(values ?? []).map((v) => ({ ...v, amount: Number(v.amount) }))}
-        credits={((credits ?? []) as BudgetCredit[]).map((c) => ({ ...c, amount: Number(c.amount) }))}
+        credits={budgetCredits}
         cardsLoansByMonth={cardsLoansByMonth}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}

@@ -19,6 +19,10 @@ export interface CreditInput {
   month: string;
   /** Sólo al crear: cantidad de cuotas mensuales. */
   installments?: number;
+  /** Sólo al crear: se repite todos los meses (sin fin) desde `month`. */
+  recurring?: boolean;
+  /** Sólo al editar un mensual: último mes (null = sin fin). */
+  endMonth?: string | null;
 }
 
 async function getUserClient() {
@@ -45,6 +49,10 @@ function validate(input: CreditInput): string | null {
   if (!isMonthKey(input.month)) return "Mes inválido";
   const n = input.installments ?? 1;
   if (!Number.isInteger(n) || n < 1 || n > 60) return "Cuotas: entre 1 y 60";
+  if (input.endMonth != null) {
+    if (!isMonthKey(input.endMonth)) return "Último mes inválido";
+    if (input.endMonth < input.month) return "El último mes no puede ser anterior al primero";
+  }
   return null;
 }
 
@@ -54,6 +62,19 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
   if (invalid) return { success: false, error: invalid };
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
+
+  if (input.recurring) {
+    const { error } = await supabase.from("credits").insert({
+      user_id: userId,
+      debtor: input.debtor.trim(),
+      description: input.description.trim() || null,
+      amount: input.amount,
+      currency: input.currency,
+      month: input.month,
+      recurring: true,
+    });
+    return done(error);
+  }
 
   const n = input.installments ?? 1;
   const groupId = n > 1 ? crypto.randomUUID() : null;
@@ -87,6 +108,8 @@ export async function updateCredit(id: string, input: CreditInput): Promise<Cred
       amount: input.amount,
       currency: input.currency,
       month: input.month,
+      // Sólo cambia en los mensuales (en los demás no viene).
+      ...(input.endMonth !== undefined ? { end_month: input.endMonth } : {}),
     })
     .eq("id", id)
     .eq("user_id", userId);
@@ -131,5 +154,54 @@ export async function deleteCredit(id: string, wholeGroup = false): Promise<Cred
   }
 
   const { error } = await supabase.from("credits").delete().eq("id", id).eq("user_id", userId);
+  return done(error);
+}
+
+/** Marca un mes de un crédito mensual como cobrado (o lo desmarca). */
+export async function setCreditMonthCollected(
+  creditId: string,
+  month: string,
+  collected: boolean
+): Promise<CreditResult> {
+  if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  if (!collected) {
+    const { error } = await supabase
+      .from("credit_payments")
+      .delete()
+      .eq("credit_id", creditId)
+      .eq("month", month)
+      .eq("user_id", userId);
+    return done(error);
+  }
+
+  const { error } = await supabase.from("credit_payments").upsert(
+    {
+      user_id: userId,
+      credit_id: creditId,
+      month,
+      collected_date: formatDate(nowInArgentina(), "yyyy-MM-dd"),
+    },
+    { onConflict: "credit_id,month" }
+  );
+  return done(error);
+}
+
+/**
+ * Último mes de un crédito mensual (deja de repetirse después).
+ * null = vuelve a ser sin fin.
+ */
+export async function setCreditEndMonth(id: string, endMonth: string | null): Promise<CreditResult> {
+  if (endMonth != null && !isMonthKey(endMonth)) return { success: false, error: "Mes inválido" };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { error } = await supabase
+    .from("credits")
+    .update({ end_month: endMonth })
+    .eq("id", id)
+    .eq("user_id", userId);
   return done(error);
 }

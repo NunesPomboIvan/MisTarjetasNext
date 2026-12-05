@@ -519,6 +519,10 @@ export interface Database {
           installments: number | null;
           collected: boolean;
           collected_date: string | null;
+          /** Se repite todos los meses desde `month` hasta `end_month`. */
+          recurring: boolean;
+          /** Último mes de un crédito mensual. null = sin fin. */
+          end_month: string | null;
           created_at: string;
         };
         Insert: {
@@ -534,6 +538,8 @@ export interface Database {
           installments?: number | null;
           collected?: boolean;
           collected_date?: string | null;
+          recurring?: boolean;
+          end_month?: string | null;
           created_at?: string;
         };
         Update: {
@@ -543,6 +549,29 @@ export interface Database {
           currency?: Currency;
           month?: string;
           collected?: boolean;
+          collected_date?: string | null;
+          end_month?: string | null;
+        };
+        Relationships: [];
+      };
+      credit_payments: {
+        Row: {
+          id: string;
+          user_id: string;
+          credit_id: string;
+          month: string;
+          collected_date: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          credit_id: string;
+          month: string;
+          collected_date?: string | null;
+          created_at?: string;
+        };
+        Update: {
           collected_date?: string | null;
         };
         Relationships: [];
@@ -627,6 +656,7 @@ export type ExchangeRateEntry = Tables<"exchange_rate_history">;
 export type BudgetLine = Tables<"budget_lines">;
 export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
+export type CreditPayment = Tables<"credit_payments">;
 
 export type CardPeriodPayment = Tables<"card_period_payments">;
 export type CardPeriodPaymentInsert = TablesInsert<"card_period_payments">;
