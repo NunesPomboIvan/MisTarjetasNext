@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
@@ -27,6 +27,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
+import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { Credit } from "@/lib/supabase/database.types";
@@ -478,29 +479,31 @@ function CreditSheet({
               />
             </div>
 
+            {/* Selectores propios en vez de <input type="month"/"number">: en
+                iPhone el de mes nativo es más ancho y se montaba sobre Cuotas. */}
             <div className={cn("grid gap-2", credit ? "grid-cols-1" : "grid-cols-2")}>
-              <div className="space-y-1.5">
-                <Label htmlFor="credit-month">{n > 1 ? "Primera cuota" : "Mes de cobro"}</Label>
-                <Input
-                  id="credit-month"
-                  type="month"
-                  value={form.month}
-                  onChange={(e) => set({ month: e.target.value })}
-                  className="h-10"
+              <div className="min-w-0 space-y-1.5">
+                <Label>{n > 1 ? "Primera cuota" : "Mes de cobro"}</Label>
+                <Stepper
+                  value={monthName(form.month)}
+                  onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
+                  onNext={() => set({ month: shiftMonthKey(form.month, 1) })}
+                  prevLabel="Mes anterior"
+                  nextLabel="Mes siguiente"
                 />
               </div>
               {!credit && (
-                <div className="space-y-1.5">
-                  <Label htmlFor="credit-n">Cuotas</Label>
-                  <Input
-                    id="credit-n"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={60}
-                    value={n}
-                    onChange={(e) => set({ installments: Math.max(1, Number(e.target.value) || 1) })}
-                    className="h-10"
+                <div className="min-w-0 space-y-1.5">
+                  <Label>Cuotas</Label>
+                  <Stepper
+                    value={String(n)}
+                    onPrev={() => set({ installments: Math.max(1, n - 1) })}
+                    onNext={() => set({ installments: Math.min(60, n + 1) })}
+                    prevDisabled={n <= 1}
+                    nextDisabled={n >= 60}
+                    prevLabel="Menos cuotas"
+                    nextLabel="Más cuotas"
+                    numeric
                   />
                 </div>
               )}
@@ -559,5 +562,43 @@ function CreditSheet({
           : { onConfirm: () => credit && run(() => deleteCredit(credit.id)) })}
       />
     </>
+  );
+}
+
+/** Valor con botones a los costados: ‹ Dic 2026 › o − 3 +. */
+function Stepper({
+  value,
+  onPrev,
+  onNext,
+  prevDisabled,
+  nextDisabled,
+  prevLabel,
+  nextLabel,
+  numeric,
+}: {
+  value: string;
+  onPrev: () => void;
+  onNext: () => void;
+  prevDisabled?: boolean;
+  nextDisabled?: boolean;
+  prevLabel: string;
+  nextLabel: string;
+  /** − / + en vez de flechas. */
+  numeric?: boolean;
+}) {
+  const btn =
+    "flex h-full w-9 flex-shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground active:scale-90 disabled:opacity-30";
+  return (
+    <div className="flex h-10 w-full items-center rounded-lg border border-input dark:bg-input/30">
+      <button type="button" aria-label={prevLabel} onClick={onPrev} disabled={prevDisabled} className={btn}>
+        {numeric ? <Minus className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+      </button>
+      <span className="min-w-0 flex-1 truncate text-center text-[14px] font-semibold tabular-nums text-foreground">
+        {value}
+      </span>
+      <button type="button" aria-label={nextLabel} onClick={onNext} disabled={nextDisabled} className={btn}>
+        {numeric ? <Plus className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+      </button>
+    </div>
   );
 }
