@@ -32,7 +32,7 @@ async function getUserClient() {
 function done(error: { message: string } | null): CreditResult {
   if (error) return { success: false, error: error.message };
   // Los créditos alimentan el presupuesto.
-  revalidatePath("/creditos");
+  revalidatePath("/creditos", "layout");
   revalidatePath("/presupuesto", "layout");
   return { success: true };
 }

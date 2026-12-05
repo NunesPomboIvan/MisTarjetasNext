@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { SectionHeader } from "@/components/shared/section-header";
-import { CreditsView } from "@/components/credits/credits-view";
+import { CreditsPeopleView } from "@/components/credits/credits-view";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import type { Credit } from "@/lib/supabase/database.types";
 
@@ -31,7 +31,7 @@ export default async function CreditosPage() {
           Falta aplicar la migración <code>0018_presupuesto_creditos.sql</code> en Supabase.
         </p>
       ) : (
-        <CreditsView
+        <CreditsPeopleView
           credits={(data ?? []) as Credit[]}
           rate={global?.rate ?? null}
           currentMonth={formatDate(nowInArgentina(), "yyyy-MM")}

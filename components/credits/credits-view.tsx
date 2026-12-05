@@ -3,7 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Loader2, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
@@ -30,49 +31,60 @@ import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import type { Credit } from "@/lib/supabase/database.types";
 
-interface CreditsViewProps {
-  credits: Credit[];
-  /** TC general, para sumar los créditos en USD. */
-  rate: number | null;
-  currentMonth: string;
-}
-
 type Filter = "pending" | "collected";
 type Editing = { credit: Credit | null } | null;
 
 const monthName = (key: string) =>
   capitalize(formatDate(parseLocalDate(`${key}-01`), "MMM yyyy")).replace(".", "");
 
-export function CreditsView({ credits, rate, currentMonth }: CreditsViewProps) {
-  const [filter, setFilter] = useState<Filter>("pending");
+/** Link al detalle de una persona. */
+export const personHref = (debtor: string) => `/creditos/${encodeURIComponent(debtor.trim())}`;
+
+interface Person {
+  debtor: string;
+  /** Pendiente en pesos (USD × TC). */
+  pending: number;
+  pendingCount: number;
+  /** Próximo mes a cobrar (o el más viejo vencido). */
+  nextMonth: string | null;
+}
+
+function groupByPerson(credits: Credit[], rate: number | null): Person[] {
+  const map = new Map<string, Person>();
+  for (const c of credits) {
+    const debtor = c.debtor.trim();
+    const p = map.get(debtor) ?? { debtor, pending: 0, pendingCount: 0, nextMonth: null };
+    if (!c.collected) {
+      p.pending += toArsAmount(Number(c.amount), c.currency, rate);
+      p.pendingCount += 1;
+      if (!p.nextMonth || c.month < p.nextMonth) p.nextMonth = c.month;
+    }
+    map.set(debtor, p);
+  }
+  return [...map.values()].sort(
+    (a, b) => b.pending - a.pending || a.debtor.localeCompare(b.debtor)
+  );
+}
+
+interface CreditsPeopleViewProps {
+  credits: Credit[];
+  /** TC general, para sumar los créditos en USD. */
+  rate: number | null;
+  currentMonth: string;
+}
+
+/** Pantalla principal: las personas que te deben y cuánto. */
+export function CreditsPeopleView({ credits, rate, currentMonth }: CreditsPeopleViewProps) {
+  const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
 
-  const pending = credits.filter((c) => !c.collected);
-  const ars = (c: Credit) => toArsAmount(Number(c.amount), c.currency, rate);
-  const totalPending = pending.reduce((s, c) => s + ars(c), 0);
-  const thisMonth = pending.filter((c) => c.month <= currentMonth).reduce((s, c) => s + ars(c), 0);
-
-  // Agrupado por persona, con el pendiente de cada una.
-  const groups = useMemo(() => {
-    const visible = credits.filter((c) => (filter === "pending" ? !c.collected : c.collected));
-    const map = new Map<string, Credit[]>();
-    for (const c of visible) {
-      const key = c.debtor.trim();
-      map.set(key, [...(map.get(key) ?? []), c]);
-    }
-    return [...map.entries()]
-      .map(([debtor, items]) => ({
-        debtor,
-        items,
-        total: items.reduce((s, c) => s + toArsAmount(Number(c.amount), c.currency, rate), 0),
-      }))
-      .sort((a, b) => b.total - a.total);
-  }, [credits, filter, rate]);
-
-  const debtors = useMemo(
-    () => [...new Set(credits.map((c) => c.debtor.trim()))].sort(),
-    [credits]
-  );
+  const people = useMemo(() => groupByPerson(credits, rate), [credits, rate]);
+  const owing = people.filter((p) => p.pendingCount > 0);
+  const settled = people.filter((p) => p.pendingCount === 0);
+  const totalPending = owing.reduce((s, p) => s + p.pending, 0);
+  const thisMonth = credits
+    .filter((c) => !c.collected && c.month <= currentMonth)
+    .reduce((s, c) => s + toArsAmount(Number(c.amount), c.currency, rate), 0);
 
   return (
     <>
@@ -86,6 +98,144 @@ export function CreditsView({ credits, rate, currentMonth }: CreditsViewProps) {
           <span className="font-semibold tabular-nums text-foreground">
             {formatCurrency(thisMonth)}
           </span>
+        </p>
+      </section>
+
+      <PeopleSection title="Te deben" people={owing} currentMonth={currentMonth}>
+        <button
+          type="button"
+          onClick={() => setEditing({ credit: null })}
+          className="flex w-full items-center gap-3 px-4 py-3 text-[14px] font-medium text-primary transition-colors hover:bg-muted/50"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-primary/50">
+            <Plus className="h-4 w-4" />
+          </span>
+          Nueva persona
+        </button>
+      </PeopleSection>
+
+      {settled.length > 0 && (
+        <PeopleSection title="Saldadas" people={settled} currentMonth={currentMonth} muted />
+      )}
+
+      <CreditSheet
+        key={editing ? "new" : "none"}
+        editing={editing}
+        debtors={people.map((p) => p.debtor)}
+        currentMonth={currentMonth}
+        onClose={() => setEditing(null)}
+        onSaved={(debtor) => router.push(personHref(debtor))}
+      />
+    </>
+  );
+}
+
+function PeopleSection({
+  title,
+  people,
+  currentMonth,
+  muted,
+  children,
+}: {
+  title: string;
+  people: Person[];
+  currentMonth: string;
+  muted?: boolean;
+  children?: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+        {title}
+      </h2>
+      <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+        {people.map((p) => {
+          const overdue = p.nextMonth != null && p.nextMonth < currentMonth;
+          return (
+            <Link
+              key={p.debtor}
+              href={personHref(p.debtor)}
+              className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
+            >
+              <span
+                className={cn(
+                  "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-display text-[15px] font-bold text-white",
+                  muted && "opacity-50"
+                )}
+                style={{ background: "linear-gradient(135deg, #FFB020, #E08A00)" }}
+              >
+                {p.debtor.charAt(0).toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-medium text-foreground">
+                  {p.debtor}
+                </span>
+                <span
+                  className={cn(
+                    "block truncate text-[12px]",
+                    overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
+                  )}
+                >
+                  {p.pendingCount === 0
+                    ? "Todo cobrado"
+                    : `${p.pendingCount} pendiente${p.pendingCount === 1 ? "" : "s"} · ${overdue ? "vencido " : ""}${monthName(p.nextMonth!)}`}
+                </span>
+              </span>
+              {p.pendingCount > 0 && (
+                <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
+                  {formatCurrency(p.pending)}
+                </span>
+              )}
+              <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+            </Link>
+          );
+        })}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+interface CreditsPersonViewProps {
+  debtor: string;
+  /** Créditos de esta persona. */
+  credits: Credit[];
+  /** Todos los nombres, para el autocompletado al editar. */
+  debtors: string[];
+  rate: number | null;
+  currentMonth: string;
+}
+
+/** Detalle de una persona: sus créditos, cobrar y cargar nuevos. */
+export function CreditsPersonView({
+  debtor,
+  credits,
+  debtors,
+  rate,
+  currentMonth,
+}: CreditsPersonViewProps) {
+  const router = useRouter();
+  const [filter, setFilter] = useState<Filter>("pending");
+  const [editing, setEditing] = useState<Editing>(null);
+
+  const pending = credits.filter((c) => !c.collected);
+  const totalPending = pending.reduce(
+    (s, c) => s + toArsAmount(Number(c.amount), c.currency, rate),
+    0
+  );
+  const visible = credits.filter((c) => (filter === "pending" ? !c.collected : c.collected));
+
+  return (
+    <>
+      <section className="glass-card rounded-[20px] px-5 py-[18px]">
+        <p className="text-[12px] font-medium text-muted-foreground">Te debe</p>
+        <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
+          {formatCurrency(totalPending)}
+        </p>
+        <p className="mt-2 text-[12px] text-muted-foreground">
+          {pending.length === 0
+            ? "No tiene nada pendiente"
+            : `${pending.length} pendiente${pending.length === 1 ? "" : "s"}`}
         </p>
         <Button
           className="btn-glass-primary mt-4 h-10 w-full"
@@ -106,39 +256,34 @@ export function CreditsView({ credits, rate, currentMonth }: CreditsViewProps) {
         aria-label="Filtrar créditos"
       />
 
-      {groups.length === 0 ? (
+      {visible.length === 0 ? (
         <p className="py-8 text-center text-[13px] text-muted-foreground">
-          {filter === "pending" ? "Nadie te debe plata 🎉" : "Todavía no cobraste ninguno"}
+          {filter === "pending" ? "No te debe nada 🎉" : "Todavía no le cobraste ninguno"}
         </p>
       ) : (
-        groups.map((g) => (
-          <section key={g.debtor} className="space-y-2">
-            <div className="flex items-baseline justify-between px-1">
-              <h2 className="truncate text-[13px] font-semibold text-foreground">{g.debtor}</h2>
-              <span className="text-[12px] font-semibold tabular-nums text-muted-foreground">
-                {formatCurrency(g.total)}
-              </span>
-            </div>
-            <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
-              {g.items.map((c) => (
-                <CreditRow
-                  key={c.id}
-                  credit={c}
-                  overdue={!c.collected && c.month < currentMonth}
-                  onEdit={() => setEditing({ credit: c })}
-                />
-              ))}
-            </div>
-          </section>
-        ))
+        <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+          {visible.map((c) => (
+            <CreditRow
+              key={c.id}
+              credit={c}
+              overdue={!c.collected && c.month < currentMonth}
+              onEdit={() => setEditing({ credit: c })}
+            />
+          ))}
+        </div>
       )}
 
       <CreditSheet
         key={editing ? (editing.credit?.id ?? "new") : "none"}
         editing={editing}
         debtors={debtors}
+        defaultDebtor={debtor}
         currentMonth={currentMonth}
         onClose={() => setEditing(null)}
+        // Si le cambiaron el nombre, el crédito pasa a otra persona: vamos ahí.
+        onSaved={(saved) => {
+          if (saved.trim() !== debtor) router.replace(personHref(saved));
+        }}
       />
     </>
   );
@@ -223,20 +368,26 @@ function CreditRow({
 function CreditSheet({
   editing,
   debtors,
+  defaultDebtor,
   currentMonth,
   onClose,
+  onSaved,
 }: {
   editing: Editing;
   debtors: string[];
+  /** Persona precargada al crear (desde su detalle). */
+  defaultDebtor?: string;
   currentMonth: string;
   onClose: () => void;
+  /** Después de guardar (no al borrar), con el nombre guardado. */
+  onSaved?: (debtor: string) => void;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const credit = editing?.credit ?? null;
   const [form, setForm] = useState<CreditInput>({
-    debtor: credit?.debtor ?? "",
+    debtor: credit?.debtor ?? defaultDebtor ?? "",
     description: credit?.description ?? "",
     amount: credit ? Number(credit.amount) : 0,
     currency: credit?.currency ?? "ARS",
@@ -245,7 +396,7 @@ function CreditSheet({
   });
   const set = (patch: Partial<CreditInput>) => setForm((f) => ({ ...f, ...patch }));
 
-  function run(action: () => Promise<{ success: boolean; error?: string }>) {
+  function run(action: () => Promise<{ success: boolean; error?: string }>, after?: () => void) {
     startTransition(async () => {
       const r = await action();
       if (!r.success) {
@@ -255,6 +406,7 @@ function CreditSheet({
       setConfirmDelete(false);
       onClose();
       router.refresh();
+      after?.();
     });
   }
 
@@ -367,7 +519,10 @@ function CreditSheet({
               className="btn-glass-primary h-10 w-full"
               disabled={pending}
               onClick={() =>
-                run(() => (credit ? updateCredit(credit.id, form) : createCredit(form)))
+                run(
+                  () => (credit ? updateCredit(credit.id, form) : createCredit(form)),
+                  () => onSaved?.(form.debtor)
+                )
               }
             >
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
