@@ -129,23 +129,52 @@ export function BudgetView({
         </MonthArrow>
       </nav>
 
-      {/* Resumen */}
+      {/* Resumen: cuánto podés ahorrar este mes (Inversión total), en pesos
+          y en dólares, y cómo se compone. */}
       <section className="glass-card rounded-[20px] px-5 py-[18px]">
-        <p className="text-[12px] font-medium text-muted-foreground">Disponible del mes</p>
+        <p className="text-[12px] font-medium text-muted-foreground">Podés ahorrar este mes</p>
         <p
           className={cn(
             "mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums",
-            s.available < 0 ? "text-destructive" : "text-foreground"
+            s.investmentTotal < 0 ? "text-destructive" : "text-foreground"
           )}
         >
-          {fmtMoney(s.available)}
+          {fmtMoney(s.investmentTotal)}
         </p>
-        <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3">
-          <Stat label="Inversión total" value={fmtMoney(s.investmentTotal)} />
-          <Stat
-            label="En dólares"
-            value={s.investmentUsd != null ? fmtMoney(s.investmentUsd, "USD") : "Sin TC"}
+        <p
+          className={cn(
+            "mt-1.5 text-[17px] font-semibold tabular-nums",
+            s.investmentTotal < 0 ? "text-destructive" : "text-primary"
+          )}
+        >
+          {s.investmentUsd != null ? `≈ ${fmtMoney(s.investmentUsd, "USD")}` : "Configurá el tipo de cambio"}
+        </p>
+
+        <div className="mt-4 space-y-1.5 border-t border-border pt-3">
+          {s.allocations
+            .filter((r) => r.line.is_investment)
+            .map((r) => (
+              <SavingsLine
+                key={r.line.id}
+                label={r.line.name}
+                value={fmtMoney(r.amount, r.line.currency)}
+              />
+            ))}
+          <SavingsLine
+            label="Inversiones (lo que queda)"
+            value={fmtMoney(s.remainder)}
+            negative={s.remainder < 0}
           />
+          {s.allocations
+            .filter((r) => !r.line.is_investment && r.amount !== 0)
+            .map((r) => (
+              <SavingsLine
+                key={r.line.id}
+                label={`${r.line.name} · aparte`}
+                value={fmtMoney(r.amount, r.line.currency)}
+                muted
+              />
+            ))}
         </div>
       </section>
 
@@ -184,7 +213,7 @@ export function BudgetView({
         <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
       </BudgetSection>
 
-      <BudgetSection title="Destino del disponible">
+      <BudgetSection title="Ahorro e inversiones">
         {s.allocations.map((r) => (
           <LineRow
             key={r.line.id}
@@ -199,17 +228,6 @@ export function BudgetView({
           amount={fmtMoney(s.remainder)}
           pct={s.remainderPct}
           negative={s.remainder < 0}
-        />
-        <Row
-          label="Inversión total"
-          subtitle="Lo que queda + destinos de inversión"
-          amount={fmtMoney(s.investmentTotal)}
-          strong
-        />
-        <Row
-          label="En dólares"
-          amount={s.investmentUsd != null ? fmtMoney(s.investmentUsd, "USD") : "—"}
-          strong
         />
         <Row
           label="Tipo de cambio"
@@ -266,11 +284,29 @@ function MonthArrow({
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Renglón chico del resumen de ahorro. */
+function SavingsLine({
+  label,
+  value,
+  negative,
+  muted,
+}: {
+  label: string;
+  value: string;
+  negative?: boolean;
+  muted?: boolean;
+}) {
   return (
-    <div className="min-w-0">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="truncate text-[15px] font-semibold tabular-nums text-foreground">{value}</p>
+    <div className={cn("flex items-baseline justify-between gap-3 text-[13px]", muted && "opacity-60")}>
+      <span className="min-w-0 truncate text-muted-foreground">{label}</span>
+      <span
+        className={cn(
+          "flex-shrink-0 font-semibold tabular-nums",
+          negative ? "text-destructive" : "text-foreground"
+        )}
+      >
+        {value}
+      </span>
     </div>
   );
 }
