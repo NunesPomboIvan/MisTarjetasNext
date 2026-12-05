@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
 import { addBudgetEntry, setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import { computeBudget, type BudgetRow } from "@/lib/budget/calculate";
+import { computeBudget, toArsAmount, type BudgetRow } from "@/lib/budget/calculate";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
@@ -29,6 +29,10 @@ export interface BudgetCredit {
   currency: Currency;
   month: string;
   collected: boolean;
+  /** Quién debe. */
+  debtor: string;
+  /** "Pasajes · Cuota 2/3", "Alquiler · Mensual"… */
+  detail: string;
 }
 
 interface BudgetViewProps {
@@ -76,8 +80,17 @@ export function BudgetView({
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
   const monthCredits = credits.filter((c) => c.month === month);
-  const pendingCredits = monthCredits.filter((c) => !c.collected).length;
-  const creditsCount = monthCredits.length;
+  // Créditos del mes agrupados por persona, con el total en pesos.
+  const creditsByDebtor = [
+    ...monthCredits
+      .reduce((map, c) => {
+        const g = map.get(c.debtor) ?? { debtor: c.debtor, total: 0, items: [] as BudgetCredit[] };
+        g.total += toArsAmount(c.amount, c.currency, rate);
+        g.items.push(c);
+        return map.set(c.debtor, g);
+      }, new Map<string, { debtor: string; total: number; items: BudgetCredit[] }>())
+      .values(),
+  ].sort((a, b) => b.total - a.total);
 
   const s = useMemo(
     () =>
@@ -109,12 +122,6 @@ export function BudgetView({
     window.history.replaceState(null, "", `/presupuesto?m=${next}`);
   }
 
-  const creditsSubtitle =
-    creditsCount === 0
-      ? "Automático · nadie te debe este mes"
-      : pendingCredits === 0
-        ? "Automático · todo cobrado"
-        : `Automático · ${pendingCredits} a cobrar`;
 
   return (
     <>
@@ -190,13 +197,47 @@ export function BudgetView({
           />
         ))}
         <AddRow label="Agregar ingreso" onClick={() => setEditing({ kind: "add", lineKind: "income" })} />
-        <AutoRow
-          href="/creditos"
-          label="Créditos"
-          subtitle={creditsSubtitle}
-          amount={s.credits}
-          sign="+"
-        />
+        {/* Créditos: quién te debe este mes, con el detalle chico abajo. */}
+        {creditsByDebtor.length === 0 ? (
+          <AutoRow
+            href="/creditos"
+            label="Créditos"
+            subtitle="Automático · nadie te debe este mes"
+            amount={0}
+            sign="+"
+          />
+        ) : (
+          creditsByDebtor.map((g) => (
+            <Link
+              key={g.debtor}
+              href={`/creditos/${encodeURIComponent(g.debtor)}`}
+              className="flex w-full items-start gap-2 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-medium text-foreground">
+                  {g.debtor}
+                  <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">te debe</span>
+                </span>
+                {g.items.map((c, i) => (
+                  <span
+                    key={i}
+                    className="flex items-center gap-1 text-[11px] leading-snug text-muted-foreground"
+                  >
+                    {c.collected && <Check className="h-3 w-3 flex-shrink-0 text-emerald-500" strokeWidth={3} />}
+                    <span className="min-w-0 truncate">
+                      {c.detail} · {fmtMoney(c.amount, c.currency)}
+                      {c.collected ? " · cobrado" : ""}
+                    </span>
+                  </span>
+                ))}
+              </span>
+              <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
+                {fmtMoney(g.total)}
+              </span>
+              <ChevronRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+            </Link>
+          ))
+        )}
       </BudgetSection>
 
       <BudgetSection title="Egresos" total={s.totalExpense} sign="−">

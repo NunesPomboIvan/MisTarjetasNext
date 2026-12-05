@@ -129,6 +129,15 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     currency: o.credit.currency,
     month: o.month,
     collected: o.collected,
+    debtor: o.credit.debtor.trim(),
+    detail:
+      [
+        o.credit.description,
+        o.credit.installments ? `Cuota ${o.credit.installment}/${o.credit.installments}` : null,
+        o.credit.recurring ? "Mensual" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Préstamo",
   }));
 
   const rateByMonth: Record<string, number> = {};
