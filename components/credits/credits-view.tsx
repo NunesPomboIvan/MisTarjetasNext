@@ -181,23 +181,29 @@ export function CreditsPeopleView({
         </p>
       ) : (
         monthGroups.map((g) => (
-          <section key={g.debtor} className="space-y-2">
-            <Link href={personHref(g.debtor)} className="flex items-baseline justify-between gap-2 px-1">
-              <h2 className="flex min-w-0 items-center gap-1 truncate text-[13px] font-semibold text-foreground">
+          // Una tarjeta por persona: nombre y total arriba, el detalle abajo.
+          <section key={g.debtor} className="overflow-hidden rounded-[20px] border border-border bg-card">
+            <Link
+              href={personHref(g.debtor)}
+              className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+            >
+              <Avatar name={g.debtor} />
+              <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
                 {g.debtor}
-                <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground/70" />
-              </h2>
-              <span className="text-[12px] font-semibold tabular-nums text-muted-foreground">
+              </span>
+              <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
                 {formatCurrency(g.total)}
               </span>
+              <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
             </Link>
-            <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+            <div className="border-t border-border bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
               {g.items.map((o) => (
                 <CreditRow
                   key={o.key}
                   occ={o}
                   overdue={!o.collected && o.month < currentMonth}
                   onEdit={() => setEditing({ credit: o.credit })}
+                  compact
                 />
               ))}
             </div>
@@ -259,29 +265,22 @@ function PeopleSection({
               href={personHref(p.debtor)}
               className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
             >
-              <span
-                className={cn(
-                  "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-display text-[15px] font-bold text-white",
-                  muted && "opacity-50"
-                )}
-                style={{ background: "linear-gradient(135deg, #FFB020, #E08A00)" }}
-              >
-                {p.debtor.charAt(0).toUpperCase()}
-              </span>
+              <Avatar name={p.debtor} muted={muted || p.pendingCount === 0} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-foreground">
                   {p.debtor}
                 </span>
-                <span
-                  className={cn(
-                    "block truncate text-[12px]",
-                    overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
-                  )}
-                >
-                  {p.pendingCount === 0
-                    ? "Todo cobrado"
-                    : `${p.pendingCount} pendiente${p.pendingCount === 1 ? "" : "s"} · ${overdue ? "vencido " : ""}${monthName(p.nextMonth!)}`}
-                </span>
+                {/* Sólo se avisa si hay algo vencido o si ya está todo cobrado. */}
+                {(overdue || p.pendingCount === 0) && (
+                  <span
+                    className={cn(
+                      "block truncate text-[12px]",
+                      overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
+                    )}
+                  >
+                    {overdue ? "Tiene cobros vencidos" : "Todo cobrado"}
+                  </span>
+                )}
               </span>
               {p.pendingCount > 0 && (
                 <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
@@ -295,6 +294,20 @@ function PeopleSection({
         {children}
       </div>
     </section>
+  );
+}
+
+function Avatar({ name, muted }: { name: string; muted?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-display text-[15px] font-bold text-white",
+        muted && "opacity-50"
+      )}
+      style={{ background: "linear-gradient(135deg, #FFB020, #E08A00)" }}
+    >
+      {name.charAt(0).toUpperCase()}
+    </span>
   );
 }
 
@@ -434,10 +447,14 @@ function CreditRow({
   occ,
   overdue,
   onEdit,
+  compact,
 }: {
   occ: CreditOccurrence;
   overdue: boolean;
   onEdit: () => void;
+  /** Detalle chico dentro de la tarjeta de una persona: sin el mes (ya
+   *  está arriba), sólo "cobrado el…" o "vencido" si corresponde. */
+  compact?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -462,8 +479,18 @@ function CreditRow({
     .filter(Boolean)
     .join(" · ");
 
+  const note = compact
+    ? occ.collected && occ.collectedDate
+      ? `Cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM")}`
+      : overdue
+        ? "Vencido"
+        : null
+    : occ.collected && occ.collectedDate
+      ? `${monthName(occ.month)} · cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
+      : `${overdue ? "Vencido · " : ""}${monthName(occ.month)}`;
+
   return (
-    <div className="flex items-center gap-3 pl-3 pr-4">
+    <div className={cn("flex items-center gap-3 pr-4", compact ? "pl-4" : "pl-3")}>
       <button
         type="button"
         onClick={toggle}
@@ -482,25 +509,35 @@ function CreditRow({
           <Check className="h-3.5 w-3.5" strokeWidth={3} />
         )}
       </button>
-      <button type="button" onClick={onEdit} className="flex min-w-0 flex-1 items-center gap-2 py-3 text-left">
+      <button
+        type="button"
+        onClick={onEdit}
+        className={cn("flex min-w-0 flex-1 items-center gap-2 text-left", compact ? "py-2.5" : "py-3")}
+      >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-foreground">
-            {detail || "Préstamo"}
-          </span>
           <span
             className={cn(
-              "block truncate text-[12px]",
-              overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
+              "block truncate text-foreground",
+              compact ? "text-[13px]" : "text-[14px] font-medium"
             )}
           >
-            {occ.collected && occ.collectedDate
-              ? `${monthName(occ.month)} · cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
-              : `${overdue ? "Vencido · " : ""}${monthName(occ.month)}`}
+            {detail || "Préstamo"}
           </span>
+          {note && (
+            <span
+              className={cn(
+                "block truncate text-[11.5px]",
+                overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
+              )}
+            >
+              {note}
+            </span>
+          )}
         </span>
         <span
           className={cn(
-            "flex-shrink-0 text-[14px] font-semibold tabular-nums",
+            "flex-shrink-0 tabular-nums",
+            compact ? "text-[13px] font-medium" : "text-[14px] font-semibold",
             occ.collected ? "text-muted-foreground line-through" : "text-foreground"
           )}
         >
