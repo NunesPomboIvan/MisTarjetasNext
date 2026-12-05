@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { expandCredits } from "@/lib/credits/expand";
+import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import type { Credit, CreditPayment } from "@/lib/supabase/database.types";
 
@@ -8,7 +9,10 @@ import type { Credit, CreditPayment } from "@/lib/supabase/database.types";
  * Créditos desplegados en cobros por mes para las pantallas de Créditos:
  * los únicos y cuotas, todos; los mensuales, mes a mes hasta el actual.
  */
-export async function loadCreditOccurrences() {
+export async function loadCreditOccurrences(
+  /** Meses después del actual hasta donde desplegar los mensuales. */
+  monthsAhead = 0
+) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -33,7 +37,7 @@ export async function loadCreditOccurrences() {
     credits,
     (payments ?? []) as Pick<CreditPayment, "credit_id" | "month" | "collected_date">[],
     "2000-01",
-    currentMonth,
+    shiftMonthKey(currentMonth, monthsAhead),
     true
   );
 

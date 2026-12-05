@@ -1,11 +1,18 @@
 import { SectionHeader } from "@/components/shared/section-header";
 import { CreditsPeopleView } from "@/components/credits/credits-view";
+import { isMonthKey } from "@/lib/budget/calculate";
 import { loadCreditOccurrences } from "./load";
 
 export const metadata = { title: "Créditos" };
 
-export default async function CreditosPage() {
-  const { error, occurrences, rate, currentMonth } = await loadCreditOccurrences();
+interface CreditosPageProps {
+  searchParams: Promise<{ m?: string }>;
+}
+
+export default async function CreditosPage({ searchParams }: CreditosPageProps) {
+  const { m } = await searchParams;
+  // Los mensuales se despliegan 3 años hacia adelante para poder navegar.
+  const { error, occurrences, rate, currentMonth } = await loadCreditOccurrences(36);
 
   return (
     <div className="space-y-5">
@@ -15,7 +22,12 @@ export default async function CreditosPage() {
           Falta aplicar la migración <code>0018_presupuesto_creditos.sql</code> en Supabase.
         </p>
       ) : (
-        <CreditsPeopleView occurrences={occurrences} rate={rate} currentMonth={currentMonth} />
+        <CreditsPeopleView
+          occurrences={occurrences}
+          rate={rate}
+          currentMonth={currentMonth}
+          initialMonth={isMonthKey(m) ? m : currentMonth}
+        />
       )}
     </div>
   );

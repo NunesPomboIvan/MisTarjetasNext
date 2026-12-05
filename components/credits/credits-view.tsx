@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -73,42 +73,140 @@ function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Pe
 }
 
 interface CreditsPeopleViewProps {
-  /** Cobros por mes (los mensuales, hasta este mes). */
+  /** Cobros por mes (los mensuales, desplegados también hacia adelante). */
   occurrences: CreditOccurrence[];
   /** TC general, para sumar los créditos en USD. */
   rate: number | null;
   currentMonth: string;
+  /** Mes que se muestra al entrar (?m= o el actual). */
+  initialMonth: string;
 }
 
-/** Pantalla principal: las personas que te deben y cuánto. */
-export function CreditsPeopleView({ occurrences, rate, currentMonth }: CreditsPeopleViewProps) {
+/**
+ * Pantalla principal: un mes a la vez (con flechas para cambiar de período)
+ * con quién te debe ese mes y cada cobro para marcar; abajo, todas las
+ * personas con lo que te deben en total.
+ */
+export function CreditsPeopleView({
+  occurrences,
+  rate,
+  currentMonth,
+  initialMonth,
+}: CreditsPeopleViewProps) {
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
+  const [month, setMonth] = useState(initialMonth);
 
-  const people = useMemo(() => groupByPerson(occurrences, rate), [occurrences, rate]);
-  const owing = people.filter((p) => p.pendingCount > 0);
-  const settled = people.filter((p) => p.pendingCount === 0);
-  const totalPending = owing.reduce((s, p) => s + p.pending, 0);
-  const thisMonth = occurrences
-    .filter((o) => !o.collected && o.month <= currentMonth)
-    .reduce((s, o) => s + occArs(o, rate), 0);
+  function goTo(delta: number) {
+    const next = shiftMonthKey(month, delta);
+    setMonth(next);
+    // La URL refleja el mes (para volver o recargar) sin navegar.
+    window.history.replaceState(null, "", `/creditos?m=${next}`);
+  }
+
+  // Del mes elegido, agrupado por persona.
+  const monthOcc = occurrences.filter((o) => o.month === month);
+  const monthGroups = [
+    ...monthOcc
+      .reduce((map, o) => {
+        const debtor = o.credit.debtor.trim();
+        const g = map.get(debtor) ?? { debtor, total: 0, items: [] as CreditOccurrence[] };
+        g.total += occArs(o, rate);
+        g.items.push(o);
+        return map.set(debtor, g);
+      }, new Map<string, { debtor: string; total: number; items: CreditOccurrence[] }>())
+      .values(),
+  ].sort((x, y) => y.total - x.total);
+  const monthPending = monthOcc.filter((o) => !o.collected).reduce((s, o) => s + occArs(o, rate), 0);
+  const monthCollected = monthOcc.filter((o) => o.collected).reduce((s, o) => s + occArs(o, rate), 0);
+
+  // Totales generales: los mensuales sólo cuentan hasta el mes actual (los
+  // meses que vienen todavía no se deben).
+  const owedSoFar = occurrences.filter((o) => !o.credit.recurring || o.month <= currentMonth);
+  const people = groupByPerson(owedSoFar, rate);
+  const totalPending = people.reduce((s, p) => s + p.pending, 0);
+  const monthLabel = capitalize(formatDate(parseLocalDate(`${month}-01`), "MMMM yyyy"));
 
   return (
     <>
+      {/* Selector de período */}
+      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
+        <button
+          type="button"
+          aria-label="Mes anterior"
+          onClick={() => goTo(-1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
+        <button
+          type="button"
+          aria-label="Mes siguiente"
+          onClick={() => goTo(1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      </nav>
+
       <section className="glass-card rounded-[20px] px-5 py-[18px]">
-        <p className="text-[12px] font-medium text-muted-foreground">Te deben</p>
+        <p className="text-[12px] font-medium text-muted-foreground">A cobrar en {monthLabel}</p>
         <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
-          {formatCurrency(totalPending)}
+          {formatCurrency(monthPending)}
         </p>
         <p className="mt-2 text-[12px] text-muted-foreground">
-          A cobrar hasta este mes:{" "}
+          Cobrado:{" "}
+          <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {formatCurrency(monthCollected)}
+          </span>
+          {" · "}Te deben en total:{" "}
           <span className="font-semibold tabular-nums text-foreground">
-            {formatCurrency(thisMonth)}
+            {formatCurrency(totalPending)}
           </span>
         </p>
+        <Button
+          className="btn-glass-primary mt-4 h-10 w-full"
+          onClick={() => setEditing({ credit: null })}
+        >
+          <Plus className="h-4 w-4" />
+          Nuevo crédito
+        </Button>
       </section>
 
-      <PeopleSection title="Te deben" people={owing} currentMonth={currentMonth}>
+      {/* Quién te debe en este mes, con cada cobro para marcar */}
+      {monthGroups.length === 0 ? (
+        <p className="py-4 text-center text-[13px] text-muted-foreground">
+          Nadie te debe en {monthLabel}
+        </p>
+      ) : (
+        monthGroups.map((g) => (
+          <section key={g.debtor} className="space-y-2">
+            <Link href={personHref(g.debtor)} className="flex items-baseline justify-between gap-2 px-1">
+              <h2 className="flex min-w-0 items-center gap-1 truncate text-[13px] font-semibold text-foreground">
+                {g.debtor}
+                <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground/70" />
+              </h2>
+              <span className="text-[12px] font-semibold tabular-nums text-muted-foreground">
+                {formatCurrency(g.total)}
+              </span>
+            </Link>
+            <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+              {g.items.map((o) => (
+                <CreditRow
+                  key={o.key}
+                  occ={o}
+                  overdue={!o.collected && o.month < currentMonth}
+                  onEdit={() => setEditing({ credit: o.credit })}
+                />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+
+      {/* Todas las personas */}
+      <PeopleSection title="Personas" people={people} currentMonth={currentMonth}>
         <button
           type="button"
           onClick={() => setEditing({ credit: null })}
@@ -121,17 +219,14 @@ export function CreditsPeopleView({ occurrences, rate, currentMonth }: CreditsPe
         </button>
       </PeopleSection>
 
-      {settled.length > 0 && (
-        <PeopleSection title="Saldadas" people={settled} currentMonth={currentMonth} muted />
-      )}
-
       <CreditSheet
-        key={editing ? "new" : "none"}
+        key={editing ? (editing.credit?.id ?? `new-${month}`) : "none"}
         editing={editing}
         debtors={people.map((p) => p.debtor)}
-        currentMonth={currentMonth}
+        currentMonth={month}
         onClose={() => setEditing(null)}
-        onSaved={(debtor) => router.push(personHref(debtor))}
+        // Al crear, queda en este mes; si es otra persona nueva igual se ve acá.
+        onSaved={() => router.refresh()}
       />
     </>
   );
