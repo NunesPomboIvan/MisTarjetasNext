@@ -10,6 +10,8 @@ import {
   HelpCircle,
   Shield,
   ChevronRight,
+  HandCoins,
+  PiggyBank,
 } from "lucide-react";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import { SignOutButton } from "@/components/shared/sign-out-button";
@@ -68,7 +70,7 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     .eq("archived", false);
   if (activeTitularId) loansQuery = loansQuery.eq("titular_id", activeTitularId);
 
-  const [{ data: cards }, { data: expenses }, { data: loans }, { data: inst }] =
+  const [{ data: cards }, { data: expenses }, { data: loans }, { data: inst }, { data: credits }] =
     await Promise.all([
       cardsQuery,
       supabase.from("expenses").select("*").eq("user_id", user.id),
@@ -78,6 +80,12 @@ async function getRowValues(activeTitularId: string | null | undefined) {
         .select("*")
         .eq("user_id", user.id)
         .eq("paid", false),
+      // Créditos pendientes (si la migración 0018 no está aplicada viene null).
+      supabase
+        .from("credits")
+        .select("debtor")
+        .eq("user_id", user.id)
+        .eq("collected", false),
     ]);
 
   const allCards = (cards ?? []) as Card[];
@@ -129,6 +137,11 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     due: toValue(nextDue),
     close: toValue(nextClose),
     loans: allLoans.length > 0 ? { text: String(allLoans.length) } : undefined,
+    // Cantidad de personas que deben plata.
+    credits:
+      credits && credits.length > 0
+        ? { text: String(new Set(credits.map((c) => c.debtor.trim())).size) }
+        : undefined,
   };
 }
 
@@ -207,6 +220,26 @@ export default async function MorePage() {
           label="Mis préstamos"
           subtitle="Cuotas y saldo pendiente"
           value={values.loans}
+          last
+        />
+      </MoreSection>
+
+      {/* Finanzas: presupuesto mensual y plata que nos deben */}
+      <MoreSection title="Finanzas">
+        <MoreRow
+          href="/presupuesto"
+          icon={<PiggyBank />}
+          color="#0055A4"
+          label="Presupuesto"
+          subtitle="Ingresos, gastos e inversión del mes"
+        />
+        <MoreRow
+          href="/creditos"
+          icon={<HandCoins />}
+          color="#FFB020"
+          label="Créditos"
+          subtitle="Quién te debe plata"
+          value={values.credits}
           last
         />
       </MoreSection>

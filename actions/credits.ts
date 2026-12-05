@@ -1,0 +1,135 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { isMonthKey } from "@/lib/budget/calculate";
+import { shiftMonthKey } from "@/lib/vencimientos";
+import { formatDate, nowInArgentina } from "@/lib/utils";
+import type { Currency } from "@/lib/supabase/database.types";
+
+export type CreditResult = { success: true } | { success: false; error: string };
+
+export interface CreditInput {
+  debtor: string;
+  description: string;
+  /** Monto de cada cuota. */
+  amount: number;
+  currency: Currency;
+  /** Mes de cobro (de la primera cuota). */
+  month: string;
+  /** Sólo al crear: cantidad de cuotas mensuales. */
+  installments?: number;
+}
+
+async function getUserClient() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return { supabase, userId: user?.id ?? null };
+}
+
+function done(error: { message: string } | null): CreditResult {
+  if (error) return { success: false, error: error.message };
+  // Los créditos alimentan el presupuesto.
+  revalidatePath("/creditos");
+  revalidatePath("/presupuesto", "layout");
+  return { success: true };
+}
+
+function validate(input: CreditInput): string | null {
+  if (!input.debtor.trim()) return "Indicá quién te debe";
+  if (input.debtor.trim().length > 40) return "Nombre: máximo 40 caracteres";
+  if (!(input.amount > 0)) return "Ingresá un monto mayor a 0";
+  if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
+  if (!isMonthKey(input.month)) return "Mes inválido";
+  const n = input.installments ?? 1;
+  if (!Number.isInteger(n) || n < 1 || n > 60) return "Cuotas: entre 1 y 60";
+  return null;
+}
+
+/** Crea el crédito; con N cuotas genera una fila por mes consecutivo. */
+export async function createCredit(input: CreditInput): Promise<CreditResult> {
+  const invalid = validate(input);
+  if (invalid) return { success: false, error: invalid };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const n = input.installments ?? 1;
+  const groupId = n > 1 ? crypto.randomUUID() : null;
+  const rows = Array.from({ length: n }, (_, i) => ({
+    user_id: userId,
+    debtor: input.debtor.trim(),
+    description: input.description.trim() || null,
+    amount: input.amount,
+    currency: input.currency,
+    month: shiftMonthKey(input.month, i),
+    group_id: groupId,
+    installment: n > 1 ? i + 1 : null,
+    installments: n > 1 ? n : null,
+  }));
+
+  const { error } = await supabase.from("credits").insert(rows);
+  return done(error);
+}
+
+export async function updateCredit(id: string, input: CreditInput): Promise<CreditResult> {
+  const invalid = validate({ ...input, installments: 1 });
+  if (invalid) return { success: false, error: invalid };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { error } = await supabase
+    .from("credits")
+    .update({
+      debtor: input.debtor.trim(),
+      description: input.description.trim() || null,
+      amount: input.amount,
+      currency: input.currency,
+      month: input.month,
+    })
+    .eq("id", id)
+    .eq("user_id", userId);
+  return done(error);
+}
+
+export async function setCreditCollected(id: string, collected: boolean): Promise<CreditResult> {
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { error } = await supabase
+    .from("credits")
+    .update({
+      collected,
+      collected_date: collected ? formatDate(nowInArgentina(), "yyyy-MM-dd") : null,
+    })
+    .eq("id", id)
+    .eq("user_id", userId);
+  return done(error);
+}
+
+/** Borra un crédito, o todas sus cuotas si `wholeGroup`. */
+export async function deleteCredit(id: string, wholeGroup = false): Promise<CreditResult> {
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  if (wholeGroup) {
+    const { data } = await supabase
+      .from("credits")
+      .select("group_id")
+      .eq("id", id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (data?.group_id) {
+      const { error } = await supabase
+        .from("credits")
+        .delete()
+        .eq("group_id", data.group_id)
+        .eq("user_id", userId);
+      return done(error);
+    }
+  }
+
+  const { error } = await supabase.from("credits").delete().eq("id", id).eq("user_id", userId);
+  return done(error);
+}

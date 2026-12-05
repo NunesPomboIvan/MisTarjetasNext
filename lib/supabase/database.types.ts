@@ -8,6 +8,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type CardType = "visa" | "mastercard" | "amex" | "naranja" | "cabal" | "other";
 export type Currency = "ARS" | "USD";
+export type BudgetLineKind = "income" | "expense" | "allocation";
 
 export interface Database {
   public: {
@@ -426,6 +427,126 @@ export interface Database {
           }
         ];
       };
+      budget_lines: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          kind: BudgetLineKind;
+          currency: Currency;
+          default_amount: number;
+          is_investment: boolean;
+          sort_order: number;
+          archived: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          kind: BudgetLineKind;
+          currency?: Currency;
+          default_amount?: number;
+          is_investment?: boolean;
+          sort_order?: number;
+          archived?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          kind?: BudgetLineKind;
+          currency?: Currency;
+          default_amount?: number;
+          is_investment?: boolean;
+          sort_order?: number;
+          archived?: boolean;
+        };
+        Relationships: [];
+      };
+      budget_values: {
+        Row: {
+          id: string;
+          user_id: string;
+          line_id: string;
+          month: string;
+          amount: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          line_id: string;
+          month: string;
+          amount: number;
+          updated_at?: string;
+        };
+        Update: {
+          amount?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      budget_months: {
+        Row: {
+          user_id: string;
+          month: string;
+          exchange_rate: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          month: string;
+          exchange_rate?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          exchange_rate?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      credits: {
+        Row: {
+          id: string;
+          user_id: string;
+          debtor: string;
+          description: string | null;
+          amount: number;
+          currency: Currency;
+          month: string;
+          group_id: string | null;
+          installment: number | null;
+          installments: number | null;
+          collected: boolean;
+          collected_date: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          debtor: string;
+          description?: string | null;
+          amount: number;
+          currency?: Currency;
+          month: string;
+          group_id?: string | null;
+          installment?: number | null;
+          installments?: number | null;
+          collected?: boolean;
+          collected_date?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          debtor?: string;
+          description?: string | null;
+          amount?: number;
+          currency?: Currency;
+          month?: string;
+          collected?: boolean;
+          collected_date?: string | null;
+        };
+        Relationships: [];
+      };
       budgets: {
         Row: {
           id: string;
@@ -502,6 +623,10 @@ export type LoanInstallmentInsert = TablesInsert<"loan_installments">;
 export type LoanInstallmentUpdate = TablesUpdate<"loan_installments">;
 
 export type ExchangeRateEntry = Tables<"exchange_rate_history">;
+
+export type BudgetLine = Tables<"budget_lines">;
+export type BudgetValue = Tables<"budget_values">;
+export type Credit = Tables<"credits">;
 
 export type CardPeriodPayment = Tables<"card_period_payments">;
 export type CardPeriodPaymentInsert = TablesInsert<"card_period_payments">;
