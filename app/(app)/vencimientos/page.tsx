@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
-import { computePeriodDetail, shiftMonthKey } from "@/lib/vencimientos";
+import { computeDuesByMonth, shiftMonthKey } from "@/lib/vencimientos";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
@@ -69,21 +69,22 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
   const currentMonth = formatDate(now, "yyyy-MM");
   const paidCardPeriods = new Set((paidPeriods ?? []).map((p) => `${p.card_id}:${p.period_key}`));
 
-  // Tarjetas y cuotas de cada mes de la ventana.
-  const dues: Record<string, MonthDues> = {};
-  for (let d = -PAST; d <= FUTURE; d++) {
-    const key = shiftMonthKey(currentMonth, d);
-    const detail = computePeriodDetail({
-      monthKey: key,
+  // Tarjetas y cuotas de cada mes de la ventana, en una sola pasada (antes se
+  // recalculaba todo por cada mes y la página no terminaba de cargar).
+  const monthKeys = Array.from({ length: PAST + FUTURE + 1 }, (_, i) =>
+    shiftMonthKey(currentMonth, i - PAST)
+  );
+  const dues: Record<string, MonthDues> = computeDuesByMonth(
+    {
       cards: (cards ?? []) as Card[],
       expenses: (expenses ?? []) as Expense[],
       loans: (loans ?? []) as Loan[],
       allInstallments: (installments ?? []) as LoanInstallment[],
       paidCardPeriods,
       now,
-    });
-    dues[key] = { cards: detail.cards, loans: detail.loans };
-  }
+    },
+    monthKeys
+  );
 
   const initialMonth = isMonthKey(m) ? m : currentMonth;
 

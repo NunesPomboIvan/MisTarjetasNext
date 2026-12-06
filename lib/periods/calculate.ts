@@ -37,8 +37,12 @@ import { es } from "date-fns/locale";
  * las 21:00 hora argentina el server interpretaría que ya es el día siguiente
  * y el período "actual" se adelantaría un mes.
  */
+// Crear un Intl.DateTimeFormat es caro (~ms) y nowAr() se llama por cada
+// gasto × período: se crea una sola vez.
+let arFormatter: Intl.DateTimeFormat | null = null;
+
 function nowAr(): Date {
-  const fmt = new Intl.DateTimeFormat("en-CA", {
+  arFormatter ??= new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Argentina/Buenos_Aires",
     year: "numeric",
     month: "2-digit",
@@ -49,7 +53,7 @@ function nowAr(): Date {
     hour12: false,
   });
   const m: Record<string, string> = {};
-  for (const p of fmt.formatToParts(new Date())) m[p.type] = p.value;
+  for (const p of arFormatter.formatToParts(new Date())) m[p.type] = p.value;
   return new Date(
     Number(m.year),
     Number(m.month) - 1,
@@ -295,7 +299,12 @@ function buildPeriod(
  *        si la fecha >  close_day del mes de la fecha → período del mes siguiente
  */
 export function getPeriodForDate(card: CardForPeriod, date: Date): Period {
-  const now = nowAr();
+  const { year, month } = closeMonthForDate(card, date);
+  return buildPeriod(card, year, month, nowAr());
+}
+
+/** Mes de cierre (año / mes 1-based) del período en que cae la fecha. */
+function closeMonthForDate(card: CardForPeriod, date: Date): { year: number; month: number } {
   const d = startOfDay(date);
   const year = d.getFullYear();
   const month = d.getMonth() + 1; // 1-based
@@ -303,21 +312,8 @@ export function getPeriodForDate(card: CardForPeriod, date: Date): Period {
   const { closeDay } = configForKey(card, keyOf(year, month));
   const closeDateThisMonth = setDayOfMonth(year, month, closeDay);
 
-  let closeYear: number;
-  let closeMonth: number;
-
-  if (!isAfter(d, closeDateThisMonth)) {
-    // La compra cayó antes o en el día de cierre → período de este mes
-    closeYear = year;
-    closeMonth = month;
-  } else {
-    // La compra cayó después del cierre → período del mes siguiente
-    const n = nextYearMonth(year, month);
-    closeYear = n.year;
-    closeMonth = n.month;
-  }
-
-  return buildPeriod(card, closeYear, closeMonth, now);
+  // Antes o en el día de cierre → período de este mes; después → el siguiente.
+  return !isAfter(d, closeDateThisMonth) ? { year, month } : nextYearMonth(year, month);
 }
 
 /**
@@ -422,18 +418,58 @@ export function getNextPayment(
  * de fechas de cierre hacia adelante nunca re-asigne cuotas ya cargadas.
  */
 function getExpenseBaseKey(card: CardForPeriod, expense: ExpenseForPeriod): string {
+  // Se consulta por cada gasto × período (saldos, vencimientos): se cachea por
+  // gasto mientras no cambien la tarjeta ni los datos que la definen.
+  const cached = baseKeyCache.get(expense);
+  if (
+    cached &&
+    cached.card === card &&
+    cached.closeDate === card.close_date &&
+    cached.overrides === card.date_overrides &&
+    cached.expenseDate === expense.expense_date &&
+    cached.nextPeriod === expense.next_period
+  ) {
+    return cached.key;
+  }
+
   const expenseDate =
     typeof expense.expense_date === "string"
       ? parseLocalDate(expense.expense_date)
       : expense.expense_date;
-  const period = getPeriodForDate(card, expenseDate);
+  // Sólo la clave y la fecha de cierre: armar el Period entero (con labels y
+  // estado) es caro y acá no hace falta.
+  const { year, month } = closeMonthForDate(card, expenseDate);
+  const periodKey = keyOf(year, month);
+  const closeDate = setDayOfMonth(year, month, configForKey(card, periodKey).closeDay);
   // Sólo aplica si la compra cayó justo el día de cierre (si después se
   // cambia la fecha o el cierre, el flag deja de tener efecto).
-  if (expense.next_period && isSameDay(expenseDate, period.end)) {
-    return addMonthsToKey(period.key, 1);
-  }
-  return period.key;
+  const key =
+    expense.next_period && isSameDay(expenseDate, closeDate)
+      ? addMonthsToKey(periodKey, 1)
+      : periodKey;
+
+  baseKeyCache.set(expense, {
+    card,
+    closeDate: card.close_date,
+    overrides: card.date_overrides,
+    expenseDate: expense.expense_date,
+    nextPeriod: expense.next_period,
+    key,
+  });
+  return key;
 }
+
+const baseKeyCache = new WeakMap<
+  object,
+  {
+    card: CardForPeriod;
+    closeDate: CardForPeriod["close_date"];
+    overrides: CardForPeriod["date_overrides"];
+    expenseDate: ExpenseForPeriod["expense_date"];
+    nextPeriod: ExpenseForPeriod["next_period"];
+    key: string;
+  }
+>();
 
 /**
  * Si la fecha cae justo el día de cierre de la tarjeta, devuelve el período

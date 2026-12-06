@@ -4,7 +4,13 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { computeUpcomingByMonth, monthOverMonthChange, shiftMonthKey } from "@/lib/vencimientos";
+import {
+  computeDuesByMonth,
+  computePeriodDetail,
+  computeUpcomingByMonth,
+  monthOverMonthChange,
+  shiftMonthKey,
+} from "@/lib/vencimientos";
 import type { Card, Expense } from "@/lib/supabase/database.types";
 
 function makeCard(overrides: Partial<Card> = {}): Card {
@@ -147,5 +153,36 @@ describe("variación mes a mes", () => {
     expect(monthOverMonthChange(totals, "2026-07")).toBe(-9);
     expect(monthOverMonthChange(totals, "2026-08")).toBe(0);
     expect(monthOverMonthChange(totals, "2026-05")).toBeNull();
+  });
+});
+
+describe("computeDuesByMonth", () => {
+  it("da lo mismo que computePeriodDetail mes a mes, en una sola pasada", () => {
+    const cards = [
+      { id: "c0", name: "C0", bank: "B", close_date: "2026-01-23", due_date: "2026-01-05", date_overrides: null },
+      { id: "c1", name: "C1", bank: "B", close_date: "2026-01-05", due_date: "2026-01-20", date_overrides: null },
+    ] as unknown as Card[];
+    const expenses = Array.from({ length: 60 }, (_, i) => ({
+      id: `e${i}`,
+      card_id: `c${i % 2}`,
+      installments: (i % 6) + 1,
+      installment_amount: 100 + i,
+      installment_amounts: null,
+      recurring: i % 15 === 0,
+      expense_date: `2026-${String((i % 12) + 1).padStart(2, "0")}-${i % 3 ? "10" : "23"}`,
+      currency: "ARS",
+      exchange_rate: null,
+      excluded_installments: [],
+      next_period: i % 4 === 0,
+    })) as unknown as Expense[];
+    const base = { cards, expenses, loans: [], allInstallments: [], paidCardPeriods: new Set<string>(), now: new Date(2026, 11, 6) };
+    const keys = Array.from({ length: 19 }, (_, i) => shiftMonthKey("2026-12", i - 6));
+
+    const all = computeDuesByMonth(base, keys);
+    expect(keys.some((k) => all[k].cards.length > 0)).toBe(true);
+    for (const k of keys) {
+      const d = computePeriodDetail({ ...base, monthKey: k });
+      expect(all[k]).toEqual({ cards: d.cards, loans: d.loans });
+    }
   });
 });

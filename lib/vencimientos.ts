@@ -401,22 +401,27 @@ const DETAIL_PAST_MONTHS = 6;
 const DETAIL_FUTURE_MONTHS = 18;
 
 /**
- * Detalle de un período (mes de vencimiento): saldo de cada tarjeta cuyo período
- * vence en ese mes + cada cuota de préstamo que vence en ese mes, con su estado
- * (pagado / vencido / pendiente). A diferencia de `computeUpcomingByMonth`, acá
- * SÍ se listan los ítems ya pagados.
+ * Tarjetas y cuotas agrupadas por mes de vencimiento, para los meses que pide
+ * `wanted`. Recorre los gastos UNA sola vez para todos esos meses (antes
+ * /vencimientos lo repetía por cada mes de la ventana).
  */
-export function computePeriodDetail({
-  monthKey,
-  cards,
-  expenses,
-  loans,
-  allInstallments,
-  paidCardPeriods,
-  now,
-}: PeriodDetailParams): PeriodDetailResult {
+function collectDues(
+  {
+    cards,
+    expenses,
+    loans,
+    allInstallments,
+    paidCardPeriods,
+    now,
+  }: Omit<PeriodDetailParams, "monthKey">,
+  wanted: (monthKey: string) => boolean
+) {
   const todayStart = startOfDay(now);
-  const currentMonthKey = format(todayStart, "yyyy-MM");
+  const push = <T>(map: Map<string, T[]>, key: string, item: T) => {
+    const list = map.get(key);
+    if (list) list.push(item);
+    else map.set(key, [item]);
+  };
 
   const totalByLoan = new Map<string, number>();
   for (const i of allInstallments) {
@@ -426,7 +431,7 @@ export function computePeriodDetail({
   // Meses (de vencimiento) que tienen algún movimiento, para navegar ‹ ›.
   const monthsWithMovement = new Set<string>();
 
-  const detailCards: PeriodDetailCard[] = [];
+  const detailCards = new Map<string, PeriodDetailCard[]>();
   for (const card of cards) {
     const cardExpenses = expenses.filter((e) => e.card_id === card.id);
 
@@ -440,10 +445,10 @@ export function computePeriodDetail({
 
       const dueMonthKey = format(period.due, "yyyy-MM");
       monthsWithMovement.add(dueMonthKey);
-      if (dueMonthKey !== monthKey) continue;
+      if (!wanted(dueMonthKey)) continue;
 
       const paid = paidCardPeriods.has(`${card.id}:${period.key}`);
-      detailCards.push({
+      push(detailCards, dueMonthKey, {
         cardId: card.id,
         name: card.bank || card.name,
         lastFour: card.last_four,
@@ -464,7 +469,7 @@ export function computePeriodDetail({
   }
 
   const loanById = new Map(loans.map((l) => [l.id, l]));
-  const detailLoans: PeriodDetailLoan[] = [];
+  const detailLoans = new Map<string, PeriodDetailLoan[]>();
   for (const inst of allInstallments) {
     const loan = loanById.get(inst.loan_id);
     if (!loan) continue;
@@ -472,13 +477,13 @@ export function computePeriodDetail({
     const due = parseLocalDate(inst.due_date);
     const dueMonthKey = format(due, "yyyy-MM");
     monthsWithMovement.add(dueMonthKey);
-    if (dueMonthKey !== monthKey) continue;
+    if (!wanted(dueMonthKey)) continue;
 
     const amount = toArs(
       { currency: loan.currency, exchange_rate: inst.exchange_rate },
       Number(inst.amount)
     );
-    detailLoans.push({
+    push(detailLoans, dueMonthKey, {
       loanId: loan.id,
       installmentId: inst.id,
       name: loan.bank || loan.description,
@@ -495,14 +500,41 @@ export function computePeriodDetail({
     });
   }
 
-  detailCards.sort(
-    (a, b) =>
-      a.dueDateKey.localeCompare(b.dueDateKey) || a.name.localeCompare(b.name)
+  const byDate = (
+    a: { dueDateKey: string; name: string },
+    b: { dueDateKey: string; name: string }
+  ) => a.dueDateKey.localeCompare(b.dueDateKey) || a.name.localeCompare(b.name);
+  for (const list of detailCards.values()) list.sort(byDate);
+  for (const list of detailLoans.values()) list.sort(byDate);
+
+  return { cards: detailCards, loans: detailLoans, monthsWithMovement };
+}
+
+/** Tarjetas y cuotas que vencen en cada uno de `monthKeys`, en una sola pasada. */
+export function computeDuesByMonth(
+  params: Omit<PeriodDetailParams, "monthKey">,
+  monthKeys: string[]
+): Record<string, { cards: PeriodDetailCard[]; loans: PeriodDetailLoan[] }> {
+  const set = new Set(monthKeys);
+  const dues = collectDues(params, (m) => set.has(m));
+  return Object.fromEntries(
+    monthKeys.map((k) => [k, { cards: dues.cards.get(k) ?? [], loans: dues.loans.get(k) ?? [] }])
   );
-  detailLoans.sort(
-    (a, b) =>
-      a.dueDateKey.localeCompare(b.dueDateKey) || a.name.localeCompare(b.name)
-  );
+}
+
+/**
+ * Detalle de un período (mes de vencimiento): saldo de cada tarjeta cuyo período
+ * vence en ese mes + cada cuota de préstamo que vence en ese mes, con su estado
+ * (pagado / vencido / pendiente). A diferencia de `computeUpcomingByMonth`, acá
+ * SÍ se listan los ítems ya pagados.
+ */
+export function computePeriodDetail(params: PeriodDetailParams): PeriodDetailResult {
+  const { monthKey, now } = params;
+  const currentMonthKey = format(startOfDay(now), "yyyy-MM");
+  const dues = collectDues(params, (m) => m === monthKey);
+  const monthsWithMovement = dues.monthsWithMovement;
+  const detailCards = dues.cards.get(monthKey) ?? [];
+  const detailLoans = dues.loans.get(monthKey) ?? [];
 
   // Los totales representan el saldo pendiente: los ítems marcados como pagados
   // no suman (así "Total a pagar" baja al tildar un pago, igual que en la lista
