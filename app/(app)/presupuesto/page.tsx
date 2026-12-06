@@ -138,7 +138,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     detail:
       [
         o.credit.description,
-        o.credit.installments ? `Cuota ${o.credit.installment}/${o.credit.installments}` : null,
+        o.credit.installments ? `${o.credit.installment}/${o.credit.installments}` : null,
         o.credit.recurring ? "Mensual" : null,
       ]
         .filter(Boolean)
