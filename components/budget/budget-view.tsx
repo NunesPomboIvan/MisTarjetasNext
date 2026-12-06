@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
-import { addBudgetEntry, setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import {
+  addBudgetEntry,
+  setBudgetAmount,
+  setBudgetMonthRate,
+  type BudgetEntryInput,
+} from "@/actions/budget";
+import { createCredit, type CreditInput } from "@/actions/credits";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { NewCreditSheet } from "@/components/credits/credits-view";
 import { Button } from "@/components/ui/button";
@@ -23,20 +28,20 @@ import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import { computeBudget, toArsAmount, type BudgetRow } from "@/lib/budget/calculate";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
+import {
+  applyBudgetPatches,
+  creditInputToBudgetCredits,
+  isTempId,
+  newTempId,
+  type BudgetCredit,
+  type BudgetData,
+  type BudgetPatch,
+} from "@/lib/budget/optimistic";
+import { validateBudgetEntry } from "@/lib/budget/validate";
+import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
-export interface BudgetCredit {
-  amount: number;
-  currency: Currency;
-  month: string;
-  collected: boolean;
-  /** Quién debe. */
-  debtor: string;
-  /** "Pasajes · Cuota 2/3", "Alquiler · Mensual"… */
-  detail: string;
-  /** credit = te deben (suma); debt = debés (resta). */
-  kind: "credit" | "debt";
-}
+export type { BudgetCredit };
 
 type PersonGroup = { debtor: string; total: number; items: BudgetCredit[] };
 
@@ -68,16 +73,60 @@ const monthLabelOf = (key: string) =>
 /**
  * Presupuesto de un mes. Recibe los datos de TODOS los meses y calcula el
  * visible en el cliente: cambiar de mes es instantáneo, sin ir al servidor.
+ *
+ * Los cambios (montos, TC, altas) se aplican al instante con un patch
+ * optimista; el router.refresh() sincroniza con el servidor por detrás.
  */
 export function BudgetView({
   initialMonth,
-  lines,
-  values,
-  credits,
+  lines: serverLines,
+  values: serverValues,
+  credits: serverCredits,
   cardsLoansByMonth,
-  rateByMonth,
+  rateByMonth: serverRates,
   globalRate,
 }: BudgetViewProps) {
+  const server = useMemo<BudgetData>(
+    () => ({
+      lines: serverLines,
+      values: serverValues,
+      rateByMonth: serverRates,
+      credits: serverCredits,
+    }),
+    [serverLines, serverValues, serverRates, serverCredits]
+  );
+  const [{ lines, values, rateByMonth, credits }, mutate] = useOptimisticPatches<
+    BudgetData,
+    BudgetPatch
+  >(server, applyBudgetPatches);
+
+  /** Monto de un renglón (sheet de edición). */
+  function saveAmount(lineId: string, amount: number | null, scope: "month" | "fixed") {
+    mutate({ type: "amount", lineId, month, amount, scope }, () =>
+      setBudgetAmount(lineId, month, amount, scope)
+    );
+  }
+  function saveRate(rate: number | null) {
+    mutate({ type: "rate", month, rate }, () => setBudgetMonthRate(month, rate));
+  }
+  function saveEntry(input: BudgetEntryInput) {
+    mutate({ type: "entry", tempId: newTempId(), ...input }, () => addBudgetEntry(input));
+  }
+  function saveCredit(input: CreditInput) {
+    const until = shiftMonthKey(month > initialMonth ? month : initialMonth, 36);
+    mutate({ type: "credits", items: creditInputToBudgetCredits(input, until) }, () =>
+      createCredit(input)
+    );
+  }
+  function editLine(row: BudgetRow) {
+    // Recién agregado: todavía no tiene id real para guardar cambios.
+    if (isTempId(row.line.id)) {
+      toast.info("Guardando… probá de nuevo en un momento");
+      return;
+    }
+    setEditing({ kind: "line", row });
+  }
+
   const [editing, setEditing] = useState<Editing>(null);
   // Alta de un crédito o una deuda sin salir del presupuesto.
   const [newCredit, setNewCredit] = useState<"credit" | "debt" | null>(null);
@@ -107,24 +156,19 @@ export function BudgetView({
   const creditsByDebtor = byPerson(monthCredits);
   const debtsByPerson = byPerson(monthDebts);
 
-  const s = useMemo(
-    () =>
-      computeBudget({
-        lines,
-        monthValues: new Map(
-          values.filter((v) => v.month === month).map((v) => [v.line_id, v.amount])
-        ),
-        credits: credits.filter((c) => c.month === month && c.kind !== "debt"),
-        debts: credits.filter((c) => c.month === month && c.kind === "debt"),
-        cardsLoans: cardsLoansByMonth[month] ?? 0,
-        rate,
-      }),
-    [lines, values, credits, cardsLoansByMonth, month, rate]
-  );
+  // Sin useMemo manual: lo memoiza el React Compiler.
+  const s = computeBudget({
+    lines,
+    monthValues: new Map(values.filter((v) => v.month === month).map((v) => [v.line_id, v.amount])),
+    credits: monthCredits,
+    debts: monthDebts,
+    cardsLoans: cardsLoansByMonth[month] ?? 0,
+    rate,
+  });
 
   // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
   // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
-  const withValues = useMemo(() => new Set(values.map((v) => v.line_id)), [values]);
+  const withValues = new Set(values.map((v) => v.line_id));
   const visible = (r: BudgetRow) =>
     r.custom || Number(r.line.default_amount) !== 0 || !withValues.has(r.line.id);
   // Ingresos: sólo los que tienen monto este mes (los vacíos, como el
@@ -211,7 +255,7 @@ export function BudgetView({
             sign="+"
             // Con varias fuentes, cuánto pesa cada una.
             share={incomes.length > 1 && incomeTotal > 0 ? (r.ars / incomeTotal) * 100 : undefined}
-            onClick={() => setEditing({ kind: "line", row: r })}
+            onClick={() => editLine(r)}
           />
         ))}
         <AddRow label="Agregar ingreso" onClick={() => setEditing({ kind: "add", lineKind: "income" })} />
@@ -239,7 +283,7 @@ export function BudgetView({
           sign="−"
         />
         {expenses.map((r) => (
-          <LineRow key={r.line.id} row={r} sign="−" onClick={() => setEditing({ kind: "line", row: r })} />
+          <LineRow key={r.line.id} row={r} sign="−" onClick={() => editLine(r)} />
         ))}
         <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
         {/* Deudas: a quién le debés este mes, con el detalle chico abajo. */}
@@ -263,7 +307,7 @@ export function BudgetView({
             key={r.line.id}
             row={r}
             pct={r.pct}
-            onClick={() => setEditing({ kind: "line", row: r })}
+            onClick={() => editLine(r)}
           />
         ))}
         <Row
@@ -288,10 +332,11 @@ export function BudgetView({
       <AmountSheet
         key={editing?.kind === "line" ? editing.row.line.id : (editing?.kind ?? "none")}
         editing={editing}
-        month={month}
         monthLabel={monthLabel}
         customRate={customRate}
         globalRate={globalRate}
+        onSaveAmount={saveAmount}
+        onSaveRate={saveRate}
         onClose={() => setEditing(null)}
       />
 
@@ -300,6 +345,7 @@ export function BudgetView({
         open={newCredit != null}
         debtors={peopleOf(newCredit ?? "credit")}
         month={month}
+        onCreate={saveCredit}
         onClose={() => setNewCredit(null)}
       />
 
@@ -309,6 +355,7 @@ export function BudgetView({
         lines={lines}
         month={month}
         monthLabel={monthLabel}
+        onSave={saveEntry}
         onClose={() => setEditing(null)}
       />
     </>
@@ -635,39 +682,31 @@ function AutoRow({
 
 function AmountSheet({
   editing,
-  month,
   monthLabel,
   customRate,
   globalRate,
+  onSaveAmount,
+  onSaveRate,
   onClose,
 }: {
   editing: Editing;
-  month: string;
   monthLabel: string;
   customRate: number | null;
   globalRate: number | null;
+  onSaveAmount: (lineId: string, amount: number | null, scope: "month" | "fixed") => void;
+  onSaveRate: (rate: number | null) => void;
   onClose: () => void;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
   const row = editing?.kind === "line" ? editing.row : null;
   const [value, setValue] = useState<number | undefined>(
     row ? row.amount : (customRate ?? globalRate ?? undefined)
   );
 
-  function run(action: () => Promise<{ success: boolean; error?: string }>) {
-    startTransition(async () => {
-      const r = await action();
-      if (!r.success) {
-        toast.error(r.error ?? "No se pudo guardar");
-        return;
-      }
-      onClose();
-      router.refresh();
-    });
+  // Se aplica al instante (optimista) y se cierra; si falla, se revierte.
+  function run(save: () => void) {
+    save();
+    onClose();
   }
-
-  const busy = pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null;
 
   return (
     <Sheet
@@ -699,17 +738,14 @@ function AmountSheet({
             <>
               <Button
                 className="btn-glass-primary h-10 w-full"
-                disabled={pending}
-                onClick={() => run(() => setBudgetAmount(row.line.id, month, value ?? 0, "month"))}
+                onClick={() => run(() => onSaveAmount(row.line.id, value ?? 0, "month"))}
               >
-                {busy}
                 Guardar sólo para {monthLabel}
               </Button>
               <Button
                 variant="outline"
                 className="h-10 w-full"
-                disabled={pending}
-                onClick={() => run(() => setBudgetAmount(row.line.id, month, value ?? 0, "fixed"))}
+                onClick={() => run(() => onSaveAmount(row.line.id, value ?? 0, "fixed"))}
               >
                 Guardar como monto fijo
               </Button>
@@ -717,8 +753,7 @@ function AmountSheet({
                 <Button
                   variant="ghost"
                   className="h-10 w-full text-muted-foreground"
-                  disabled={pending}
-                  onClick={() => run(() => setBudgetAmount(row.line.id, month, null, "month"))}
+                  onClick={() => run(() => onSaveAmount(row.line.id, null, "month"))}
                 >
                   {Number(row.line.default_amount) === 0
                     ? `Quitar de ${monthLabel}`
@@ -730,18 +765,16 @@ function AmountSheet({
             <>
               <Button
                 className="btn-glass-primary h-10 w-full"
-                disabled={pending || !(value && value > 0)}
-                onClick={() => run(() => setBudgetMonthRate(month, value ?? null))}
+                disabled={!(value && value > 0)}
+                onClick={() => run(() => onSaveRate(value ?? null))}
               >
-                {busy}
                 Usar para {monthLabel}
               </Button>
               {customRate != null && (
                 <Button
                   variant="ghost"
                   className="h-10 w-full text-muted-foreground"
-                  disabled={pending}
-                  onClick={() => run(() => setBudgetMonthRate(month, null))}
+                  onClick={() => run(() => onSaveRate(null))}
                 >
                   Usar el TC general{globalRate ? ` (${fmtMoney(globalRate)})` : ""}
                 </Button>
@@ -760,16 +793,16 @@ function AddEntrySheet({
   lines,
   month,
   monthLabel,
+  onSave,
   onClose,
 }: {
   lineKind: "income" | "expense" | null;
   lines: BudgetLine[];
   month: string;
   monthLabel: string;
+  onSave: (input: BudgetEntryInput) => void;
   onClose: () => void;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState<Currency>("ARS");
   const [amount, setAmount] = useState<number | undefined>();
@@ -785,22 +818,22 @@ function AddEntrySheet({
 
   function save() {
     if (!lineKind) return;
-    startTransition(async () => {
-      const r = await addBudgetEntry({
-        name,
-        kind: lineKind,
-        currency: effectiveCurrency,
-        amount: amount ?? 0,
-        month,
-        scope,
-      });
-      if (!r.success) {
-        toast.error(r.error);
-        return;
-      }
-      onClose();
-      router.refresh();
-    });
+    const input: BudgetEntryInput = {
+      name: name.trim(),
+      kind: lineKind,
+      currency: effectiveCurrency,
+      amount: amount ?? 0,
+      month,
+      scope,
+    };
+    // Se valida acá para no cerrar el sheet (y perder lo escrito) si falta algo.
+    const invalid = validateBudgetEntry(input);
+    if (invalid) {
+      toast.error(invalid);
+      return;
+    }
+    onSave(input);
+    onClose();
   }
 
   return (
@@ -885,8 +918,7 @@ function AddEntrySheet({
             </button>
           </div>
 
-          <Button className="btn-glass-primary h-10 w-full" disabled={pending} onClick={save}>
-            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+          <Button className="btn-glass-primary h-10 w-full" onClick={save}>
             Agregar
           </Button>
         </div>

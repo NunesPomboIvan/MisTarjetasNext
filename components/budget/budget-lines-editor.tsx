@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
   createBudgetLine,
   deleteBudgetLine,
@@ -25,6 +24,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn, formatCurrency } from "@/lib/utils";
+import {
+  applyBudgetLinesPatches,
+  isTempId,
+  newTempId,
+  type BudgetLinesPatch,
+} from "@/lib/budget/optimistic";
+import { validateBudgetLine } from "@/lib/budget/validate";
+import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
 import type { BudgetLine, BudgetLineKind } from "@/lib/supabase/database.types";
 
 const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
@@ -39,10 +46,35 @@ const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
 
 type Editing = { line: BudgetLine | null; kind: BudgetLineKind } | null;
 
-export function BudgetLinesEditor({ lines }: { lines: BudgetLine[] }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+/** Los cambios se ven al instante (optimista); el refresh sincroniza atrás. */
+export function BudgetLinesEditor({ lines: serverLines }: { lines: BudgetLine[] }) {
+  const [lines, mutate] = useOptimisticPatches<BudgetLine[], BudgetLinesPatch>(
+    serverLines,
+    applyBudgetLinesPatches
+  );
   const [editing, setEditing] = useState<Editing>(null);
+  // Hay un renglón recién creado sin id real: no se puede reordenar todavía.
+  const pending = lines.some((l) => isTempId(l.id));
+
+  function save(line: BudgetLine | null, input: BudgetLineInput) {
+    if (line) {
+      mutate({ type: "update", id: line.id, input }, () => updateBudgetLine(line.id, input));
+    } else {
+      mutate({ type: "create", tempId: newTempId(), input }, () => createBudgetLine(input));
+    }
+  }
+
+  function remove(line: BudgetLine) {
+    mutate({ type: "delete", id: line.id }, () => deleteBudgetLine(line.id));
+  }
+
+  function edit(line: BudgetLine) {
+    if (isTempId(line.id)) {
+      toast.info("Guardando… probá de nuevo en un momento");
+      return;
+    }
+    setEditing({ line, kind: line.kind });
+  }
 
   function move(kind: BudgetLineKind, index: number, delta: -1 | 1) {
     const group = lines.filter((l) => l.kind === kind);
@@ -53,11 +85,7 @@ export function BudgetLinesEditor({ lines }: { lines: BudgetLine[] }) {
     const ids = KINDS.flatMap((k) =>
       (k.value === kind ? group : lines.filter((l) => l.kind === k.value)).map((l) => l.id)
     );
-    startTransition(async () => {
-      const r = await reorderBudgetLines(ids);
-      if (!r.success) toast.error(r.error);
-      router.refresh();
-    });
+    mutate({ type: "reorder", ids }, () => reorderBudgetLines(ids));
   }
 
   return (
@@ -77,7 +105,7 @@ export function BudgetLinesEditor({ lines }: { lines: BudgetLine[] }) {
                 <div key={line.id} className="flex items-center gap-1 pl-4 pr-2">
                   <button
                     type="button"
-                    onClick={() => setEditing({ line, kind: line.kind })}
+                    onClick={() => edit(line)}
                     className="min-w-0 flex-1 py-3 text-left"
                   >
                     <span className="block truncate text-[14px] font-medium text-foreground">
@@ -116,6 +144,8 @@ export function BudgetLinesEditor({ lines }: { lines: BudgetLine[] }) {
       <LineSheet
         key={editing ? (editing.line?.id ?? `new-${editing.kind}`) : "none"}
         editing={editing}
+        onSave={save}
+        onDelete={remove}
         onClose={() => setEditing(null)}
       />
     </>
@@ -146,9 +176,17 @@ function IconBtn({
   );
 }
 
-function LineSheet({ editing, onClose }: { editing: Editing; onClose: () => void }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+function LineSheet({
+  editing,
+  onSave,
+  onDelete,
+  onClose,
+}: {
+  editing: Editing;
+  onSave: (line: BudgetLine | null, input: BudgetLineInput) => void;
+  onDelete: (line: BudgetLine) => void;
+  onClose: () => void;
+}) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const line = editing?.line ?? null;
   const [form, setForm] = useState<BudgetLineInput>({
@@ -160,30 +198,22 @@ function LineSheet({ editing, onClose }: { editing: Editing; onClose: () => void
   });
   const set = (patch: Partial<BudgetLineInput>) => setForm((f) => ({ ...f, ...patch }));
 
+  // Se aplica al instante y se cierra; si la acción falla, se revierte.
   function save() {
-    startTransition(async () => {
-      const r = line ? await updateBudgetLine(line.id, form) : await createBudgetLine(form);
-      if (!r.success) {
-        toast.error(r.error);
-        return;
-      }
-      onClose();
-      router.refresh();
-    });
+    const invalid = validateBudgetLine(form);
+    if (invalid) {
+      toast.error(invalid);
+      return;
+    }
+    onSave(line, form);
+    onClose();
   }
 
   function remove() {
     if (!line) return;
-    startTransition(async () => {
-      const r = await deleteBudgetLine(line.id);
-      if (!r.success) {
-        toast.error(r.error);
-        return;
-      }
-      setConfirmDelete(false);
-      onClose();
-      router.refresh();
-    });
+    onDelete(line);
+    setConfirmDelete(false);
+    onClose();
   }
 
   return (
@@ -270,15 +300,13 @@ function LineSheet({ editing, onClose }: { editing: Editing; onClose: () => void
               </label>
             )}
 
-            <Button className="btn-glass-primary h-10 w-full" disabled={pending} onClick={save}>
-              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+            <Button className="btn-glass-primary h-10 w-full" onClick={save}>
               Guardar
             </Button>
             {line && (
               <Button
                 variant="ghost"
                 className="h-10 w-full text-destructive"
-                disabled={pending}
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -294,7 +322,7 @@ function LineSheet({ editing, onClose }: { editing: Editing; onClose: () => void
         onOpenChange={setConfirmDelete}
         title={`Eliminar "${line?.name ?? ""}"`}
         description="Se borran también los montos que cargaste mes a mes para este renglón."
-        pending={pending}
+        pending={false}
         onConfirm={remove}
       />
     </>

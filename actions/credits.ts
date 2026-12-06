@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isMonthKey } from "@/lib/budget/calculate";
+import { validateCreditInput } from "@/lib/credits/validate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import type { Currency } from "@/lib/supabase/database.types";
@@ -46,20 +47,8 @@ function done(error: { message: string } | null): CreditResult {
   return { success: true };
 }
 
-function validate(input: CreditInput): string | null {
-  if (!input.debtor.trim()) return "Indicá la persona";
-  if (input.debtor.trim().length > 40) return "Nombre: máximo 40 caracteres";
-  if (!(input.amount > 0)) return "Ingresá un monto mayor a 0";
-  if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
-  if (!isMonthKey(input.month)) return "Mes inválido";
-  const n = input.installments ?? 1;
-  if (!Number.isInteger(n) || n < 1 || n > 60) return "Cuotas: entre 1 y 60";
-  if (input.endMonth != null) {
-    if (!isMonthKey(input.endMonth)) return "Último mes inválido";
-    if (input.endMonth < input.month) return "El último mes no puede ser anterior al primero";
-  }
-  return null;
-}
+// Compartida con el cliente (alta optimista desde el presupuesto).
+const validate = validateCreditInput;
 
 /** Crea el crédito; con N cuotas genera una fila por mes consecutivo. */
 export async function createCredit(input: CreditInput): Promise<CreditResult> {

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_BUDGET_LINES, isMonthKey } from "@/lib/budget/calculate";
+import { sameLineName, validateBudgetEntry, validateBudgetLine } from "@/lib/budget/validate";
 import type { BudgetLineKind, Currency } from "@/lib/supabase/database.types";
 
 export type BudgetResult = { success: true } | { success: false; error: string };
@@ -46,14 +47,8 @@ export interface BudgetLineInput {
   is_investment: boolean;
 }
 
-function validateLine(input: BudgetLineInput): string | null {
-  if (!input.name.trim()) return "El nombre es requerido";
-  if (input.name.trim().length > 40) return "Máximo 40 caracteres";
-  if (!["income", "expense", "allocation"].includes(input.kind)) return "Tipo inválido";
-  if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
-  if (!Number.isFinite(input.default_amount)) return "Monto inválido";
-  return null;
-}
+// Compartida con el cliente (cambios optimistas).
+const validateLine = validateBudgetLine;
 
 export async function createBudgetLine(input: BudgetLineInput): Promise<BudgetResult> {
   const invalid = validateLine(input);
@@ -183,13 +178,9 @@ export interface BudgetEntryInput {
  * se usó en junio), se reusa en vez de duplicarlo.
  */
 export async function addBudgetEntry(input: BudgetEntryInput): Promise<BudgetResult> {
+  const invalid = validateBudgetEntry(input);
+  if (invalid) return { success: false, error: invalid };
   const name = input.name.trim();
-  if (!name) return { success: false, error: "Poné un nombre" };
-  if (name.length > 40) return { success: false, error: "Máximo 40 caracteres" };
-  if (!isMonthKey(input.month)) return { success: false, error: "Mes inválido" };
-  if (!(input.amount > 0)) return { success: false, error: "Ingresá un monto mayor a 0" };
-  if (!["income", "expense"].includes(input.kind)) return { success: false, error: "Tipo inválido" };
-  if (!["ARS", "USD"].includes(input.currency)) return { success: false, error: "Moneda inválida" };
 
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
@@ -200,9 +191,7 @@ export async function addBudgetEntry(input: BudgetEntryInput): Promise<BudgetRes
     .eq("user_id", userId)
     .eq("kind", input.kind)
     .eq("archived", false);
-  const match = (existing ?? []).find(
-    (l) => l.name.trim().toLocaleLowerCase("es") === name.toLocaleLowerCase("es")
-  );
+  const match = (existing ?? []).find((l) => sameLineName(l.name, name));
 
   let lineId = match?.id;
   if (!lineId) {

@@ -36,6 +36,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
+import { validateCreditInput } from "@/lib/credits/validate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -698,6 +699,7 @@ export function NewCreditSheet({
   open,
   debtors,
   month,
+  onCreate,
   onClose,
 }: {
   kind: CreditKind;
@@ -706,6 +708,11 @@ export function NewCreditSheet({
   debtors: string[];
   /** Mes en que cae por defecto. */
   month: string;
+  /**
+   * Alta optimista: se llama con el crédito ya validado, el sheet se cierra
+   * al instante y quien lo recibe corre la acción (y revierte si falla).
+   */
+  onCreate?: (input: CreditInput) => void;
   onClose: () => void;
 }) {
   return (
@@ -715,6 +722,7 @@ export function NewCreditSheet({
         editing={open ? { credit: null } : null}
         debtors={debtors}
         currentMonth={month}
+        onCreate={onCreate}
         onClose={onClose}
       />
     </KindContext.Provider>
@@ -726,6 +734,7 @@ function CreditSheet({
   debtors,
   defaultDebtor,
   currentMonth,
+  onCreate,
   onClose,
   onSaved,
 }: {
@@ -734,6 +743,8 @@ function CreditSheet({
   /** Persona precargada al crear (desde su detalle). */
   defaultDebtor?: string;
   currentMonth: string;
+  /** Alta optimista (ver NewCreditSheet). */
+  onCreate?: (input: CreditInput) => void;
   onClose: () => void;
   /** Después de guardar (no al borrar), con el nombre guardado. */
   onSaved?: (debtor: string) => void;
@@ -1041,12 +1052,23 @@ function CreditSheet({
             <Button
               className="btn-glass-primary h-10 w-full"
               disabled={pending}
-              onClick={() =>
+              onClick={() => {
+                if (!credit && onCreate) {
+                  // Se valida acá para no cerrar el sheet si falta algo.
+                  const invalid = validateCreditInput(payload);
+                  if (invalid) {
+                    toast.error(invalid);
+                    return;
+                  }
+                  onCreate(payload);
+                  onClose();
+                  return;
+                }
                 run(
                   () => (credit ? updateCredit(credit.id, payload) : createCredit(payload)),
                   () => onSaved?.(form.debtor)
-                )
-              }
+                );
+              }}
             >
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               Guardar

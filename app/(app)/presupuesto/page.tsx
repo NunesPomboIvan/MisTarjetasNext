@@ -6,6 +6,7 @@ import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
 import { expandCredits } from "@/lib/credits/expand";
 import { isMonthKey } from "@/lib/budget/calculate";
+import { budgetCreditDetail } from "@/lib/budget/optimistic";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
@@ -21,6 +22,32 @@ import type {
 } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Presupuesto" };
+
+const PAGE_SIZE = 1000;
+
+/**
+ * Montos propios de todos los meses. Paginado: PostgREST devuelve como mucho
+ * 1000 filas por consulta y, sin paginar, los montos que quedaban afuera
+ * (orden arbitrario) no aparecían nunca, ni recargando.
+ */
+async function fetchAllBudgetValues(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+) {
+  const rows: { line_id: string; month: string; amount: number }[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("budget_values")
+      .select("line_id, month, amount")
+      .eq("user_id", userId)
+      .order("month")
+      .order("line_id")
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < PAGE_SIZE) return { data: rows, error: null };
+  }
+}
 
 interface PresupuestoPageProps {
   searchParams: Promise<{ m?: string }>;
@@ -57,7 +84,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
     // sin volver al servidor.
-    supabase.from("budget_values").select("line_id, month, amount").eq("user_id", userId),
+    fetchAllBudgetValues(supabase, userId),
     supabase.from("budget_months").select("month, exchange_rate").eq("user_id", userId),
     supabase.from("credits").select("*").eq("user_id", userId),
     // Sin la migración 0019 no existe: data null → sin meses cobrados.
@@ -128,22 +155,16 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Las deudas sin fecha no caen en ningún mes.
     .filter((o) => !o.undated)
     .map((o) => ({
-    amount: Number(o.credit.amount),
-    currency: o.credit.currency,
-    month: o.month,
-    collected: o.collected,
-    debtor: o.credit.debtor.trim(),
-    // Sin la migración 0020 no viene: todo es crédito.
-    kind: o.credit.kind ?? "credit",
-    detail:
-      [
-        o.credit.description,
-        o.credit.installments ? `${o.credit.installment}/${o.credit.installments}` : null,
-        o.credit.recurring ? "Mensual" : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || (o.credit.kind === "debt" ? "Deuda" : "Préstamo"),
-  }));
+      amount: Number(o.credit.amount),
+      currency: o.credit.currency,
+      month: o.month,
+      collected: o.collected,
+      debtor: o.credit.debtor.trim(),
+      // Sin la migración 0020 no viene: todo es crédito.
+      kind: o.credit.kind ?? "credit",
+      // Mismo armado que el alta optimista (así no se duplica al volver).
+      detail: budgetCreditDetail(o.credit),
+    }));
 
   const rateByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
