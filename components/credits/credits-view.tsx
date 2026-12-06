@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
@@ -96,6 +96,15 @@ export function CreditsPeopleView({
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
   const [month, setMonth] = useState(initialMonth);
+  // Personas desplegadas en la vista del mes (todas cerradas al entrar).
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const toggle = (debtor: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(debtor)) next.delete(debtor);
+      else next.add(debtor);
+      return next;
+    });
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -181,11 +190,13 @@ export function CreditsPeopleView({
         </p>
       ) : (
         monthGroups.map((g) => (
-          // Una tarjeta por persona: nombre y total arriba, el detalle abajo.
+          // Una tarjeta por persona: nombre y total; el detalle se despliega al tocarla.
           <section key={g.debtor} className="overflow-hidden rounded-[20px] border border-border bg-card">
-            <Link
-              href={personHref(g.debtor)}
-              className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+            <button
+              type="button"
+              onClick={() => toggle(g.debtor)}
+              aria-expanded={open.has(g.debtor)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
             >
               <Avatar name={g.debtor} />
               <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
@@ -194,19 +205,23 @@ export function CreditsPeopleView({
               <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
                 {formatCurrency(g.total)}
               </span>
-              <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
-            </Link>
-            <div className="border-t border-border bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
-              {g.items.map((o) => (
-                <CreditRow
-                  key={o.key}
-                  occ={o}
-                  overdue={!o.collected && o.month < currentMonth}
-                  onEdit={() => setEditing({ credit: o.credit })}
-                  compact
-                />
-              ))}
-            </div>
+              <ChevronDown
+                className={`h-4 w-4 flex-shrink-0 text-muted-foreground/70 transition-transform ${open.has(g.debtor) ? "rotate-180" : ""}`}
+              />
+            </button>
+            {open.has(g.debtor) && (
+              <div className="border-t border-border bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+                {g.items.map((o) => (
+                  <CreditRow
+                    key={o.key}
+                    occ={o}
+                    overdue={!o.collected && o.month < currentMonth}
+                    onEdit={() => setEditing({ credit: o.credit })}
+                    compact
+                  />
+                ))}
+              </div>
+            )}
           </section>
         ))
       )}
