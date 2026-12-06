@@ -75,7 +75,8 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
       currency: input.currency,
       month: input.month,
       recurring: true,
-      kind: input.kind ?? "credit",
+      // Sólo las deudas mandan `kind`: así los créditos andan aunque falte la 0020.
+      ...(input.kind === "debt" ? { kind: "debt" as const } : {}),
     });
     return done(error);
   }
@@ -92,7 +93,8 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     group_id: groupId,
     installment: n > 1 ? i + 1 : null,
     installments: n > 1 ? n : null,
-    kind: input.kind ?? "credit",
+    // Sólo las deudas mandan `kind`: así los créditos andan aunque falte la 0020.
+    ...(input.kind === "debt" ? { kind: "debt" as const } : {}),
   }));
 
   const { error } = await supabase.from("credits").insert(rows);
