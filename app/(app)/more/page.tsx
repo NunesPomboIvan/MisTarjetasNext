@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   Banknote,
   BarChart3,
-  CalendarClock,
   CreditCard,
   CalendarCheck,
   DollarSign,
@@ -26,8 +25,10 @@ import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { getCurrentPeriod, getNextPayment, parseLocalDate } from "@/lib/periods/calculate";
-import { capitalize, cn, nowInArgentina } from "@/lib/utils";
-import type { Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
+import { capitalize, cn, formatDate, nowInArgentina } from "@/lib/utils";
+import { shiftMonthKey } from "@/lib/vencimientos";
+import { billsForMonth } from "@/lib/bills";
+import type { Bill, Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Cuenta" };
 
@@ -46,8 +47,8 @@ function inDays(days: number): string {
 }
 
 /**
- * Datos en vivo para las filas de Tarjetas y Préstamos: cantidad de
- * tarjetas, próximo vencimiento (tarjeta o cuota de préstamo), próximo cierre
+ * Datos en vivo para las filas de la pantalla: cantidad de
+ * tarjetas, próximo vencimiento (tarjeta, servicio o cuota de préstamo), próximo cierre
  * y cantidad de préstamos. Mismos criterios que /pagos y /cierres, filtrado
  * por el titular activo.
  */
@@ -72,8 +73,15 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     .eq("archived", false);
   if (activeTitularId) loansQuery = loansQuery.eq("titular_id", activeTitularId);
 
-  const [{ data: cards }, { data: expenses }, { data: loans }, { data: inst }, { data: credits }] =
-    await Promise.all([
+  const [
+    { data: cards },
+    { data: expenses },
+    { data: loans },
+    { data: inst },
+    { data: credits },
+    { data: bills },
+    { data: billPayments },
+  ] = await Promise.all([
       cardsQuery,
       supabase.from("expenses").select("*").eq("user_id", user.id),
       loansQuery,
@@ -88,6 +96,9 @@ async function getRowValues(activeTitularId: string | null | undefined) {
         .select("*")
         .eq("user_id", user.id)
         .eq("collected", false),
+      // Servicios (sin la migración 0020 viene null: no suman).
+      supabase.from("bills").select("*").eq("user_id", user.id),
+      supabase.from("bill_payments").select("bill_id, month, paid_date").eq("user_id", user.id),
     ]);
 
   const allCards = (cards ?? []) as Card[];
@@ -117,6 +128,17 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     const days = differenceInCalendarDays(parseLocalDate(i.due_date), todayStart);
     if (days < 0) continue;
     if (!nextDue || days < nextDue.days) nextDue = { days, name: loan.bank?.trim() || loan.description?.trim() || "Préstamo" };
+  }
+  // Servicios impagos de este mes y el que viene (mismo criterio que
+  // Finanzas → Vencimientos).
+  const thisMonth = formatDate(todayStart, "yyyy-MM");
+  for (const month of [thisMonth, shiftMonthKey(thisMonth, 1)]) {
+    for (const o of billsForMonth((bills ?? []) as Bill[], billPayments ?? [], month)) {
+      if (o.paid) continue;
+      const days = differenceInCalendarDays(parseLocalDate(o.dueDateKey), todayStart);
+      if (days < 0) continue;
+      if (!nextDue || days < nextDue.days) nextDue = { days, name: o.bill.name.trim() || "Servicio" };
+    }
   }
 
   // Próximo cierre: el período actual que termina antes.
@@ -189,7 +211,8 @@ export default async function MorePage() {
         </div>
       </section>
 
-      {/* Tarjetas: gestión (editar, archivar, reordenar), vencimientos y cierres */}
+      {/* Tarjetas: gestión (editar, archivar, reordenar) y cierres. Los
+          vencimientos (tarjetas + servicios + préstamos) están en Finanzas. */}
       <MoreSection title="Tarjetas">
         <MoreRow
           href="/cards"
@@ -198,14 +221,6 @@ export default async function MorePage() {
           label="Mis tarjetas"
           subtitle="Editar, ordenar y archivar"
           value={values.cards}
-        />
-        <MoreRow
-          href="/pagos"
-          icon={<CalendarClock />}
-          color="#FF9F0A"
-          label="Vencimiento de tarjetas"
-          subtitle="Cuándo pagás cada una"
-          value={values.due}
         />
         <MoreRow
           href="/cierres"
@@ -244,7 +259,8 @@ export default async function MorePage() {
           icon={<ReceiptText />}
           color="#FF9F0A"
           label="Vencimientos"
-          subtitle="Servicios y tarjetas a pagar"
+          subtitle="Servicios, tarjetas y préstamos a pagar"
+          value={values.due}
         />
         <MoreRow
           href="/creditos"
