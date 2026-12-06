@@ -80,6 +80,7 @@ const COPY = {
     deleteMonthly:
       "se borra el crédito mensual con todos sus meses, también los cobrados. Si sólo dejó de pagarte, mejor ponele un último mes.",
     filter: "Filtrar créditos",
+    undatedTitle: "Sin fecha de cobro",
     fallback: "Préstamo",
     avatar: "linear-gradient(135deg, #FFB020, #E08A00)",
   },
@@ -108,6 +109,7 @@ const COPY = {
     deleteMonthly:
       "se borra la deuda mensual con todos sus meses, también los pagados. Si ya no le pagás, mejor ponele un último mes.",
     filter: "Filtrar deudas",
+    undatedTitle: "Sin fecha de pago",
     fallback: "Deuda",
     avatar: "linear-gradient(135deg, #FF6B6B, #D9363E)",
   },
@@ -141,7 +143,7 @@ function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Pe
     if (!o.collected) {
       p.pending += occArs(o, rate);
       p.pendingCount += 1;
-      if (!p.nextMonth || o.month < p.nextMonth) p.nextMonth = o.month;
+      if (!o.undated && (!p.nextMonth || o.month < p.nextMonth)) p.nextMonth = o.month;
     }
     map.set(debtor, p);
   }
@@ -201,19 +203,66 @@ function PeopleView({
     window.history.replaceState(null, "", `${copy.base}?m=${next}`);
   }
 
-  // Del mes elegido, agrupado por persona.
-  const monthOcc = occurrences.filter((o) => o.month === month);
-  const monthGroups = [
-    ...monthOcc
-      .reduce((map, o) => {
-        const debtor = o.credit.debtor.trim();
-        const g = map.get(debtor) ?? { debtor, total: 0, items: [] as CreditOccurrence[] };
-        g.total += occArs(o, rate);
-        g.items.push(o);
-        return map.set(debtor, g);
-      }, new Map<string, { debtor: string; total: number; items: CreditOccurrence[] }>())
-      .values(),
-  ].sort((x, y) => y.total - x.total);
+  // Agrupado por persona, con el total en pesos.
+  const byPerson = (list: CreditOccurrence[]) =>
+    [
+      ...list
+        .reduce((map, o) => {
+          const debtor = o.credit.debtor.trim();
+          const g = map.get(debtor) ?? { debtor, total: 0, items: [] as CreditOccurrence[] };
+          g.total += occArs(o, rate);
+          g.items.push(o);
+          return map.set(debtor, g);
+        }, new Map<string, { debtor: string; total: number; items: CreditOccurrence[] }>())
+        .values(),
+    ].sort((x, y) => y.total - x.total);
+  // Del mes elegido (las sin fecha no caen en ningún mes).
+  const monthOcc = occurrences.filter((o) => o.month === month && !o.undated);
+  const monthGroups = byPerson(monthOcc);
+  // Sin fecha y todavía pendientes: van en su propio sector.
+  const undatedGroups = byPerson(occurrences.filter((o) => o.undated && !o.collected));
+
+  // Tarjeta de una persona: nombre y total; el detalle se despliega al tocarla.
+  const personCard = (
+    g: { debtor: string; total: number; items: CreditOccurrence[] },
+    section: string
+  ) => {
+    const id = `${section}:${g.debtor}`;
+    return (
+      <section key={id} className="overflow-hidden rounded-[20px] border border-border bg-card">
+        <button
+          type="button"
+          onClick={() => toggle(id)}
+          aria-expanded={open.has(id)}
+          className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
+        >
+          <Avatar name={g.debtor} />
+          <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
+            {g.debtor}
+          </span>
+          <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
+            {formatCurrency(g.total)}
+          </span>
+          <ChevronDown
+            className={`h-4 w-4 flex-shrink-0 text-muted-foreground/70 transition-transform ${open.has(id) ? "rotate-180" : ""}`}
+          />
+        </button>
+        {open.has(id) && (
+          <div className="border-t border-border bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+            {g.items.map((o) => (
+              <CreditRow
+                key={o.key}
+                occ={o}
+                overdue={!o.collected && !o.undated && o.month < currentMonth}
+                onEdit={() => setEditing({ credit: o.credit })}
+                compact
+              />
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  };
   const monthPending = monthOcc.filter((o) => !o.collected).reduce((s, o) => s + occArs(o, rate), 0);
   const monthCollected = monthOcc.filter((o) => o.collected).reduce((s, o) => s + occArs(o, rate), 0);
 
@@ -277,41 +326,17 @@ function PeopleView({
           {copy.nobody} {monthLabel}
         </p>
       ) : (
-        monthGroups.map((g) => (
-          // Una tarjeta por persona: nombre y total; el detalle se despliega al tocarla.
-          <section key={g.debtor} className="overflow-hidden rounded-[20px] border border-border bg-card">
-            <button
-              type="button"
-              onClick={() => toggle(g.debtor)}
-              aria-expanded={open.has(g.debtor)}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50"
-            >
-              <Avatar name={g.debtor} />
-              <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
-                {g.debtor}
-              </span>
-              <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
-                {formatCurrency(g.total)}
-              </span>
-              <ChevronDown
-                className={`h-4 w-4 flex-shrink-0 text-muted-foreground/70 transition-transform ${open.has(g.debtor) ? "rotate-180" : ""}`}
-              />
-            </button>
-            {open.has(g.debtor) && (
-              <div className="border-t border-border bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
-                {g.items.map((o) => (
-                  <CreditRow
-                    key={o.key}
-                    occ={o}
-                    overdue={!o.collected && o.month < currentMonth}
-                    onEdit={() => setEditing({ credit: o.credit })}
-                    compact
-                  />
-                ))}
-              </div>
-            )}
-          </section>
-        ))
+        monthGroups.map((g) => personCard(g, "month"))
+      )}
+
+      {/* Sin fecha establecida: fuera de los meses y del presupuesto. */}
+      {undatedGroups.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+            {copy.undatedTitle}
+          </h2>
+          {undatedGroups.map((g) => personCard(g, "undated"))}
+        </section>
       )}
 
       {/* Todas las personas */}
@@ -537,7 +562,7 @@ function PersonView({
             <CreditRow
               key={o.key}
               occ={o}
-              overdue={!o.collected && o.month < currentMonth}
+              overdue={!o.collected && !o.undated && o.month < currentMonth}
               onEdit={() => setEditing({ credit: o.credit })}
             />
           ))}
@@ -597,6 +622,7 @@ function CreditRow({
     .filter(Boolean)
     .join(" · ");
 
+  const when = occ.undated ? "Sin fecha" : monthName(occ.month);
   const note = compact
     ? occ.collected && occ.collectedDate
       ? `${capitalize(copy.doneOn)} ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM")}`
@@ -604,8 +630,8 @@ function CreditRow({
         ? "Vencido"
         : null
     : occ.collected && occ.collectedDate
-      ? `${monthName(occ.month)} · ${copy.doneOn} ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
-      : `${overdue ? "Vencido · " : ""}${monthName(occ.month)}`;
+      ? `${when} · ${copy.doneOn} ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
+      : `${overdue ? "Vencido · " : ""}${when}`;
 
   return (
     <div className={cn("flex items-center gap-3 pr-4", compact ? "pl-4" : "pl-3")}>
@@ -709,9 +735,14 @@ function CreditSheet({
       people.length === 0 ||
       (form.debtor.trim() !== "" && !people.includes(form.debtor.trim()))
   );
-  // Cómo se cobra (sólo al crear): una vez, en cuotas o todos los meses.
-  const [mode, setMode] = useState<"once" | "installments" | "monthly">("once");
+  // Cómo se cobra (sólo al crear): una vez, en cuotas, todos los meses o
+  // (deudas) sin fecha de pago.
+  const [mode, setMode] = useState<"once" | "installments" | "monthly" | "undated">("once");
   const monthly = credit ? credit.recurring : mode === "monthly";
+  // Al editar una deuda única se le puede poner o sacar la fecha.
+  const canToggleDate = kind === "debt" && credit != null && !credit.recurring && !credit.group_id;
+  const [undatedEdit, setUndatedEdit] = useState(credit?.undated === true);
+  const undated = credit ? undatedEdit : mode === "undated";
 
   function run(action: () => Promise<{ success: boolean; error?: string }>, after?: () => void) {
     startTransition(async () => {
@@ -728,7 +759,21 @@ function CreditSheet({
   }
 
   const n = mode === "installments" ? (form.installments ?? 2) : 1;
-  const payload: CreditInput = { ...form, installments: n, recurring: !credit && monthly, kind };
+  const payload: CreditInput = {
+    ...form,
+    installments: n,
+    recurring: !credit && monthly,
+    kind,
+    // Sólo se manda si cambia (o es una sin fecha nueva): sin la migración
+    // 0021 el resto sigue andando.
+    ...(credit
+      ? undated !== (credit.undated === true)
+        ? { undated }
+        : {}
+      : undated
+        ? { undated: true }
+        : {}),
+  };
 
   return (
     <>
@@ -834,12 +879,13 @@ function CreditSheet({
             </div>
 
             {!credit && (
-              <div className="grid grid-cols-3 gap-2">
+              <div className={cn("grid gap-2", kind === "debt" ? "grid-cols-2" : "grid-cols-3")}>
                 {(
                   [
                     ["once", "Una vez"],
                     ["installments", "En cuotas"],
                     ["monthly", "Todos los meses"],
+                    ...(kind === "debt" ? ([["undated", "Sin fecha"]] as const) : []),
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -857,35 +903,63 @@ function CreditSheet({
               </div>
             )}
 
+            {canToggleDate && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className={cn(fieldOption(!undated), "text-center")}
+                  onClick={() => setUndatedEdit(false)}
+                >
+                  Con fecha
+                </button>
+                <button
+                  type="button"
+                  className={cn(fieldOption(undated), "text-center")}
+                  onClick={() => setUndatedEdit(true)}
+                >
+                  Sin fecha
+                </button>
+              </div>
+            )}
+
+            {undated && (
+              <p className="text-[12px] text-muted-foreground">
+                No cae en ningún mes ni en el presupuesto: queda en “Sin fecha de pago” hasta que la
+                marques como pagada o le pongas una fecha.
+              </p>
+            )}
+
             {/* Selectores propios en vez de <input type="month"/"number">: en
                 iPhone el de mes nativo es más ancho y se montaba sobre Cuotas. */}
-            <div className={cn("grid gap-2", mode === "installments" && !credit ? "grid-cols-2" : "grid-cols-1")}>
-              <div className="min-w-0 space-y-1.5">
-                <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : copy.month}</Label>
-                <Stepper
-                  value={monthName(form.month)}
-                  onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
-                  onNext={() => set({ month: shiftMonthKey(form.month, 1) })}
-                  prevLabel="Mes anterior"
-                  nextLabel="Mes siguiente"
-                />
-              </div>
-              {!credit && mode === "installments" && (
+            {!undated && (
+              <div className={cn("grid gap-2", mode === "installments" && !credit ? "grid-cols-2" : "grid-cols-1")}>
                 <div className="min-w-0 space-y-1.5">
-                  <Label>Cuotas</Label>
+                  <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : copy.month}</Label>
                   <Stepper
-                    value={String(n)}
-                    onPrev={() => set({ installments: Math.max(2, n - 1) })}
-                    onNext={() => set({ installments: Math.min(60, n + 1) })}
-                    prevDisabled={n <= 2}
-                    nextDisabled={n >= 60}
-                    prevLabel="Menos cuotas"
-                    nextLabel="Más cuotas"
-                    numeric
+                    value={monthName(form.month)}
+                    onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
+                    onNext={() => set({ month: shiftMonthKey(form.month, 1) })}
+                    prevLabel="Mes anterior"
+                    nextLabel="Mes siguiente"
                   />
                 </div>
-              )}
-            </div>
+                {!credit && mode === "installments" && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label>Cuotas</Label>
+                    <Stepper
+                      value={String(n)}
+                      onPrev={() => set({ installments: Math.max(2, n - 1) })}
+                      onNext={() => set({ installments: Math.min(60, n + 1) })}
+                      prevDisabled={n <= 2}
+                      nextDisabled={n >= 60}
+                      prevLabel="Menos cuotas"
+                      nextLabel="Más cuotas"
+                      numeric
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Mensual existente: hasta cuándo se repite. */}
             {credit?.recurring && (

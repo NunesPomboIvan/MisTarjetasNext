@@ -124,7 +124,10 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     shiftMonthKey(today, -36),
     shiftMonthKey(today, 36),
     true
-  ).map((o) => ({
+  )
+    // Las deudas sin fecha no caen en ningún mes.
+    .filter((o) => !o.undated)
+    .map((o) => ({
     amount: Number(o.credit.amount),
     currency: o.credit.currency,
     month: o.month,

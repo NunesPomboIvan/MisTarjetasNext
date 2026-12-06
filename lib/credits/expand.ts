@@ -16,6 +16,8 @@ export interface CreditOccurrence {
   month: string;
   collected: boolean;
   collectedDate: string | null;
+  /** Sin fecha de pago: no cae en ningún mes ni en el presupuesto. */
+  undated: boolean;
 }
 
 /** "YYYY-MM" → índice de mes, para iterar sin fechas. */
@@ -53,6 +55,8 @@ export function expandCredits(
           month: c.month,
           collected: c.collected,
           collectedDate: c.collected_date,
+          // Sin la migración 0021 no viene: con fecha.
+          undated: c.undated === true,
         });
       }
       continue;
@@ -70,6 +74,7 @@ export function expandCredits(
         month,
         collected: p != null,
         collectedDate: p?.collected_date ?? null,
+        undated: false,
       });
     }
   }

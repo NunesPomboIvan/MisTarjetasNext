@@ -525,6 +525,8 @@ export interface Database {
           end_month: string | null;
           /** credit = te deben; debt = debés. */
           kind: CreditKind;
+          /** Sin fecha de pago establecida. */
+          undated: boolean;
           created_at: string;
         };
         Insert: {
@@ -543,6 +545,7 @@ export interface Database {
           recurring?: boolean;
           end_month?: string | null;
           kind?: CreditKind;
+          undated?: boolean;
           created_at?: string;
         };
         Update: {
@@ -554,6 +557,7 @@ export interface Database {
           collected?: boolean;
           collected_date?: string | null;
           end_month?: string | null;
+          undated?: boolean;
         };
         Relationships: [];
       };

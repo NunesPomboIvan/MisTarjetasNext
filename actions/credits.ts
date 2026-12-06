@@ -25,6 +25,8 @@ export interface CreditInput {
   endMonth?: string | null;
   /** Sólo al crear: crédito (te deben) o deuda (debés). */
   kind?: "credit" | "debt";
+  /** Sin fecha de pago (sólo única vez). Al editar, sólo si viene. */
+  undated?: boolean;
 }
 
 async function getUserClient() {
@@ -81,7 +83,7 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     return done(error);
   }
 
-  const n = input.installments ?? 1;
+  const n = input.undated ? 1 : (input.installments ?? 1);
   const groupId = n > 1 ? crypto.randomUUID() : null;
   const rows = Array.from({ length: n }, (_, i) => ({
     user_id: userId,
@@ -95,6 +97,8 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     installments: n > 1 ? n : null,
     // Sólo las deudas mandan `kind`: así los créditos andan aunque falte la 0020.
     ...(input.kind === "debt" ? { kind: "debt" as const } : {}),
+    // Sólo se manda si es sin fecha: así no depende de la migración 0021.
+    ...(input.undated ? { undated: true } : {}),
   }));
 
   const { error } = await supabase.from("credits").insert(rows);
@@ -117,6 +121,7 @@ export async function updateCredit(id: string, input: CreditInput): Promise<Cred
       month: input.month,
       // Sólo cambia en los mensuales (en los demás no viene).
       ...(input.endMonth !== undefined ? { end_month: input.endMonth } : {}),
+      ...(input.undated !== undefined ? { undated: input.undated } : {}),
     })
     .eq("id", id)
     .eq("user_id", userId);
