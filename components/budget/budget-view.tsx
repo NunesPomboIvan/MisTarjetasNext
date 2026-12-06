@@ -33,7 +33,11 @@ export interface BudgetCredit {
   debtor: string;
   /** "Pasajes · Cuota 2/3", "Alquiler · Mensual"… */
   detail: string;
+  /** credit = te deben (suma); debt = debés (resta). */
+  kind: "credit" | "debt";
 }
+
+type PersonGroup = { debtor: string; total: number; items: BudgetCredit[] };
 
 interface BudgetViewProps {
   /** Mes inicial ("YYYY-MM"), de la URL o el actual. */
@@ -79,18 +83,23 @@ export function BudgetView({
 
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
-  const monthCredits = credits.filter((c) => c.month === month);
-  // Créditos del mes agrupados por persona, con el total en pesos.
-  const creditsByDebtor = [
-    ...monthCredits
-      .reduce((map, c) => {
-        const g = map.get(c.debtor) ?? { debtor: c.debtor, total: 0, items: [] as BudgetCredit[] };
-        g.total += toArsAmount(c.amount, c.currency, rate);
-        g.items.push(c);
-        return map.set(c.debtor, g);
-      }, new Map<string, { debtor: string; total: number; items: BudgetCredit[] }>())
-      .values(),
-  ].sort((a, b) => b.total - a.total);
+  const monthAll = credits.filter((c) => c.month === month);
+  const monthCredits = monthAll.filter((c) => c.kind !== "debt");
+  const monthDebts = monthAll.filter((c) => c.kind === "debt");
+  // Créditos / deudas del mes agrupados por persona, con el total en pesos.
+  const byPerson = (cs: BudgetCredit[]): PersonGroup[] =>
+    [
+      ...cs
+        .reduce((map, c) => {
+          const g = map.get(c.debtor) ?? { debtor: c.debtor, total: 0, items: [] as BudgetCredit[] };
+          g.total += toArsAmount(c.amount, c.currency, rate);
+          g.items.push(c);
+          return map.set(c.debtor, g);
+        }, new Map<string, PersonGroup>())
+        .values(),
+    ].sort((a, b) => b.total - a.total);
+  const creditsByDebtor = byPerson(monthCredits);
+  const debtsByPerson = byPerson(monthDebts);
 
   const s = useMemo(
     () =>
@@ -99,7 +108,8 @@ export function BudgetView({
         monthValues: new Map(
           values.filter((v) => v.month === month).map((v) => [v.line_id, v.amount])
         ),
-        credits: credits.filter((c) => c.month === month),
+        credits: credits.filter((c) => c.month === month && c.kind !== "debt"),
+        debts: credits.filter((c) => c.month === month && c.kind === "debt"),
         cardsLoans: cardsLoansByMonth[month] ?? 0,
         rate,
       }),
@@ -207,36 +217,7 @@ export function BudgetView({
             sign="+"
           />
         ) : (
-          creditsByDebtor.map((g) => (
-            <Link
-              key={g.debtor}
-              href={`/creditos/${encodeURIComponent(g.debtor)}`}
-              className="flex w-full items-start gap-2 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-medium text-foreground">
-                  {g.debtor}
-                  <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">te debe</span>
-                </span>
-                {g.items.map((c, i) => (
-                  <span
-                    key={i}
-                    className="flex items-center gap-1 text-[11px] leading-snug text-muted-foreground"
-                  >
-                    {c.collected && <Check className="h-3 w-3 flex-shrink-0 text-emerald-500" strokeWidth={3} />}
-                    <span className="min-w-0 truncate">
-                      {c.detail} · {fmtMoney(c.amount, c.currency)}
-                      {c.collected ? " · cobrado" : ""}
-                    </span>
-                  </span>
-                ))}
-              </span>
-              <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
-                {fmtMoney(g.total)}
-              </span>
-              <ChevronRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
-            </Link>
-          ))
+          creditsByDebtor.map((g) => <PersonRow key={g.debtor} group={g} kind="credit" />)
         )}
       </BudgetSection>
 
@@ -252,6 +233,18 @@ export function BudgetView({
           <LineRow key={r.line.id} row={r} sign="−" onClick={() => setEditing({ kind: "line", row: r })} />
         ))}
         <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
+        {/* Deudas: a quién le debés este mes, con el detalle chico abajo. */}
+        {debtsByPerson.length === 0 ? (
+          <AutoRow
+            href="/deudas"
+            label="Deudas"
+            subtitle="Automático · no le debés a nadie este mes"
+            amount={0}
+            sign="−"
+          />
+        ) : (
+          debtsByPerson.map((g) => <PersonRow key={g.debtor} group={g} kind="debt" />)
+        )}
       </BudgetSection>
 
       <BudgetSection title="Ahorro e inversiones">
@@ -301,6 +294,42 @@ export function BudgetView({
         onClose={() => setEditing(null)}
       />
     </>
+  );
+}
+
+/** Una persona con lo que debe (o le debés) este mes y el detalle chico abajo. */
+function PersonRow({ group: g, kind }: { group: PersonGroup; kind: "credit" | "debt" }) {
+  const debt = kind === "debt";
+  return (
+    <Link
+      href={`${debt ? "/deudas" : "/creditos"}/${encodeURIComponent(g.debtor)}`}
+      className="flex w-full items-start gap-2 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-foreground">
+          {g.debtor}
+          <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+            {debt ? "le debés" : "te debe"}
+          </span>
+        </span>
+        {g.items.map((c, i) => (
+          <span
+            key={i}
+            className="flex items-center gap-1 text-[11px] leading-snug text-muted-foreground"
+          >
+            {c.collected && <Check className="h-3 w-3 flex-shrink-0 text-emerald-500" strokeWidth={3} />}
+            <span className="min-w-0 truncate">
+              {c.detail} · {fmtMoney(c.amount, c.currency)}
+              {c.collected ? (debt ? " · pagado" : " · cobrado") : ""}
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">
+        {fmtMoney(g.total)}
+      </span>
+      <ChevronRight className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+    </Link>
   );
 }
 

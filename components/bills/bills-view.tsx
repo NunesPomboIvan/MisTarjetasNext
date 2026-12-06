@@ -1,0 +1,620 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { toast } from "sonner";
+import {
+  Banknote,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Loader2,
+  Plus,
+  Receipt,
+  Trash2,
+} from "lucide-react";
+import { differenceInCalendarDays } from "date-fns";
+import { createBill, deleteBill, setBillPaid, updateBill, type BillInput } from "@/actions/bills";
+import { toggleCardPeriodPaid } from "@/actions/cards";
+import { toggleInstallmentPaid } from "@/actions/loans";
+import { AmountInput } from "@/components/expenses/amount-input";
+import { Stepper } from "@/components/credits/credits-view";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { DeleteConfirmDialog } from "@/components/shared/delete-confirm-dialog";
+import { fieldOption } from "@/components/shared/field-styles";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { billsForMonth } from "@/lib/bills";
+import { shiftMonthKey } from "@/lib/vencimientos";
+import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
+import { parseLocalDate } from "@/lib/periods/calculate";
+import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
+import type { Bill, BillPayment, Currency } from "@/lib/supabase/database.types";
+
+export interface MonthDues {
+  cards: PeriodDetailCard[];
+  loans: PeriodDetailLoan[];
+}
+
+interface BillsViewProps {
+  bills: Bill[];
+  payments: Pick<BillPayment, "bill_id" | "month" | "paid_date">[];
+  /** Tarjetas y cuotas de préstamos de cada mes de la ventana. */
+  dues: Record<string, MonthDues>;
+  /** Hoy, "YYYY-MM-DD". */
+  today: string;
+  currentMonth: string;
+  initialMonth: string;
+  minMonth: string;
+  maxMonth: string;
+  /** false si falta la migración de servicios. */
+  canAdd: boolean;
+}
+
+/** Un vencimiento del mes, venga de un servicio, una tarjeta o un préstamo. */
+interface DueItem {
+  key: string;
+  kind: "bill" | "card" | "loan";
+  name: string;
+  detail: string | null;
+  dueDateKey: string;
+  amount: number | null;
+  currency: Currency;
+  paid: boolean;
+  paidDate: string | null;
+  accent?: string;
+  /** Tarjetas y préstamos: su pantalla. */
+  href?: string;
+  bill?: Bill;
+  toggle: (paid: boolean) => Promise<{ success: boolean; error?: string }>;
+}
+
+type Editing = { bill: Bill | null } | null;
+
+/**
+ * Cuotas de préstamos del mes: las del mismo prestamista que vencen el mismo
+ * día van en una sola fila (Mercado Pago suele tener muchas) y se marcan juntas.
+ */
+function groupLoans(loans: PeriodDetailLoan[], month: string): DueItem[] {
+  const groups = new Map<string, PeriodDetailLoan[]>();
+  for (const l of loans) {
+    const k = `${l.name.trim().toLowerCase()}:${l.dueDateKey}`;
+    groups.set(k, [...(groups.get(k) ?? []), l]);
+  }
+  return [...groups.values()].map((ls): DueItem => {
+    const first = ls[0];
+    const single = ls.length === 1;
+    return {
+      key: `loan:${ls.map((l) => l.installmentId).join(",")}`,
+      kind: "loan",
+      name: first.name,
+      detail: single
+        ? `Préstamo · Cuota ${first.installmentNumber}/${first.totalInstallments}`
+        : `${ls.length} cuotas de préstamos`,
+      dueDateKey: first.dueDateKey,
+      amount: ls.reduce((s, l) => s + l.amount, 0),
+      currency: "ARS",
+      paid: ls.every((l) => l.status === "paid"),
+      paidDate: null,
+      accent: first.accent,
+      href: single ? `/prestamos/${first.loanId}` : `/periodos/${month}`,
+      toggle: async (paid) => {
+        const results = await Promise.all(
+          ls.filter((l) => (l.status === "paid") !== paid).map((l) => toggleInstallmentPaid(l.installmentId, paid))
+        );
+        return results.find((r) => !r.success) ?? { success: true };
+      },
+    };
+  });
+}
+
+const monthName = (key: string) =>
+  capitalize(formatDate(parseLocalDate(`${key}-01`), "MMM yyyy")).replace(".", "");
+
+const SUGGESTIONS = [
+  "Luz",
+  "Gas",
+  "Agua",
+  "Internet",
+  "Celular",
+  "Expensas",
+  "ABL",
+  "Patente",
+  "Seguro del auto",
+  "Prepaga",
+  "Alquiler",
+  "Colegio",
+];
+
+/**
+ * Finanzas → Vencimientos: un mes a la vez, todo lo que hay que pagar con su
+ * fecha para ir tildando lo pagado. Los servicios se cargan acá; las tarjetas
+ * y las cuotas de préstamos salen solas de la app.
+ */
+export function BillsView({
+  bills,
+  payments,
+  dues,
+  today,
+  currentMonth,
+  initialMonth,
+  minMonth,
+  maxMonth,
+  canAdd,
+}: BillsViewProps) {
+  const [month, setMonth] = useState(initialMonth);
+  const [editing, setEditing] = useState<Editing>(null);
+  const monthLabel = capitalize(formatDate(parseLocalDate(`${month}-01`), "MMMM yyyy"));
+
+  function goTo(delta: number) {
+    const next = shiftMonthKey(month, delta);
+    setMonth(next);
+    window.history.replaceState(null, "", `/vencimientos?m=${next}`);
+  }
+
+  const monthDues = dues[month] ?? { cards: [], loans: [] };
+  const items: DueItem[] = [
+    ...billsForMonth(bills, payments, month).map(
+      (o): DueItem => ({
+        key: `bill:${o.bill.id}`,
+        kind: "bill",
+        name: o.bill.name,
+        detail: o.bill.recurring ? null : "Una vez",
+        dueDateKey: o.dueDateKey,
+        amount: o.bill.amount != null ? Number(o.bill.amount) : null,
+        currency: o.bill.currency,
+        paid: o.paid,
+        paidDate: o.paidDate,
+        bill: o.bill,
+        toggle: (paid) => setBillPaid(o.bill.id, month, paid),
+      })
+    ),
+    ...monthDues.cards.map(
+      (c): DueItem => ({
+        key: `card:${c.cardId}:${c.periodKey}`,
+        kind: "card",
+        name: c.name,
+        detail: c.lastFour ? `Tarjeta ···· ${c.lastFour}` : "Tarjeta",
+        dueDateKey: c.dueDateKey,
+        amount: c.amount,
+        currency: "ARS",
+        paid: c.status === "paid",
+        paidDate: null,
+        accent: c.accent,
+        href: `/cards/${c.cardId}`,
+        toggle: (paid) => toggleCardPeriodPaid(c.cardId, c.periodKey, paid),
+      })
+    ),
+    ...groupLoans(monthDues.loans, month),
+  ].sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey) || a.name.localeCompare(b.name));
+
+  const pending = items.filter((i) => !i.paid);
+  const paid = items.filter((i) => i.paid);
+  const pendingTotal = pending.reduce((s, i) => s + (i.currency === "ARS" ? (i.amount ?? 0) : 0), 0);
+  const paidTotal = paid.reduce((s, i) => s + (i.currency === "ARS" ? (i.amount ?? 0) : 0), 0);
+  const overdueCount = pending.filter((i) => i.dueDateKey < today).length;
+
+  return (
+    <>
+      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
+        <button
+          type="button"
+          aria-label="Mes anterior"
+          disabled={month <= minMonth}
+          onClick={() => goTo(-1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
+        <button
+          type="button"
+          aria-label="Mes siguiente"
+          disabled={month >= maxMonth}
+          onClick={() => goTo(1)}
+          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+      </nav>
+
+      <section className="glass-card rounded-[20px] px-5 py-[18px]">
+        <p className="text-[12px] font-medium text-muted-foreground">Falta pagar en {monthLabel}</p>
+        <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
+          {formatCurrency(pendingTotal)}
+        </p>
+        <p className="mt-2 text-[12px] text-muted-foreground">
+          {pending.length === 0
+            ? items.length > 0
+              ? "Todo pagado 🎉"
+              : "Nada por pagar"
+            : `${pending.length} por pagar`}
+          {overdueCount > 0 && (
+            <span className="font-semibold text-[#FF9F0A]">
+              {" · "}
+              {overdueCount} vencido{overdueCount === 1 ? "" : "s"}
+            </span>
+          )}
+          {paidTotal > 0 && (
+            <>
+              {" · "}Pagado:{" "}
+              <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(paidTotal)}
+              </span>
+            </>
+          )}
+        </p>
+        {canAdd && (
+          <Button className="btn-glass-primary mt-4 h-10 w-full" onClick={() => setEditing({ bill: null })}>
+            <Plus className="h-4 w-4" />
+            Nuevo vencimiento
+          </Button>
+        )}
+      </section>
+
+      {items.length === 0 ? (
+        <p className="py-4 text-center text-[13px] text-muted-foreground">
+          No hay vencimientos en {monthLabel}
+        </p>
+      ) : (
+        <>
+          {pending.length > 0 && (
+            <DueSection title="Por pagar">
+              {pending.map((i) => (
+                <DueRow key={i.key} item={i} today={today} onEdit={() => i.bill && setEditing({ bill: i.bill })} />
+              ))}
+            </DueSection>
+          )}
+          {paid.length > 0 && (
+            <DueSection title="Pagados">
+              {paid.map((i) => (
+                <DueRow key={i.key} item={i} today={today} onEdit={() => i.bill && setEditing({ bill: i.bill })} />
+              ))}
+            </DueSection>
+          )}
+        </>
+      )}
+
+      <BillSheet
+        key={editing ? (editing.bill?.id ?? `new-${month}`) : "none"}
+        editing={editing}
+        month={month}
+        currentMonth={currentMonth}
+        onClose={() => setEditing(null)}
+      />
+    </>
+  );
+}
+
+function DueSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2">
+      <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">{title}</h2>
+      <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** "Vence hoy", "Vence mañana", "Vence en 3 días", "Venció hace 2 días"… */
+function dueLabel(dueDateKey: string, today: string): { text: string; overdue: boolean; soon: boolean } {
+  const days = differenceInCalendarDays(parseLocalDate(dueDateKey), parseLocalDate(today));
+  const date = formatDate(parseLocalDate(dueDateKey), "dd/MM");
+  if (days < 0)
+    return { text: `Venció el ${date} · hace ${-days} día${days === -1 ? "" : "s"}`, overdue: true, soon: false };
+  if (days === 0) return { text: "Vence hoy", overdue: false, soon: true };
+  if (days === 1) return { text: "Vence mañana", overdue: false, soon: true };
+  if (days <= 5) return { text: `Vence el ${date} · en ${days} días`, overdue: false, soon: true };
+  return { text: `Vence el ${date}`, overdue: false, soon: false };
+}
+
+function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit: () => void }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+
+  function toggle() {
+    startTransition(async () => {
+      const r = await item.toggle(!item.paid);
+      if (!r.success) toast.error(r.error ?? "No se pudo guardar");
+      else router.refresh();
+    });
+  }
+
+  const due = dueLabel(item.dueDateKey, today);
+  const note = item.paid
+    ? item.paidDate
+      ? `Pagado el ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
+      : `Vencía el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`
+    : due.text;
+  const Icon = item.kind === "card" ? CreditCard : item.kind === "loan" ? Banknote : Receipt;
+
+  const body = (
+    <>
+      <span
+        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] text-white"
+        style={{ background: item.accent ?? "#FF9F0A", opacity: item.paid ? 0.5 : 1 }}
+      >
+        <Icon className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-foreground">{item.name}</span>
+        <span
+          className={cn(
+            "block truncate text-[11.5px]",
+            !item.paid && due.overdue
+              ? "font-semibold text-[#FF9F0A]"
+              : !item.paid && due.soon
+                ? "font-semibold text-primary"
+                : "text-muted-foreground"
+          )}
+        >
+          {note}
+          {item.detail ? ` · ${item.detail}` : ""}
+        </span>
+      </span>
+      <span
+        className={cn(
+          "flex-shrink-0 text-[14px] font-semibold tabular-nums",
+          item.paid ? "text-muted-foreground line-through" : "text-foreground"
+        )}
+      >
+        {item.amount != null ? formatCurrency(item.amount, item.currency) : "—"}
+      </span>
+    </>
+  );
+
+  return (
+    <div className="flex items-center gap-3 pl-3 pr-4">
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={pending}
+        aria-label={item.paid ? "Marcar como pendiente" : "Marcar como pagado"}
+        className={cn(
+          "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors",
+          item.paid
+            ? "border-emerald-500 bg-emerald-500 text-white"
+            : "border-muted-foreground/40 text-transparent hover:border-emerald-500"
+        )}
+      >
+        {pending ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+        ) : (
+          <Check className="h-3.5 w-3.5" strokeWidth={3} />
+        )}
+      </button>
+      {item.href ? (
+        <Link href={item.href} className="flex min-w-0 flex-1 items-center gap-3 py-3">
+          {body}
+        </Link>
+      ) : (
+        <button type="button" onClick={onEdit} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
+          {body}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function BillSheet({
+  editing,
+  month,
+  currentMonth,
+  onClose,
+}: {
+  editing: Editing;
+  /** Mes que se está viendo: el primero por defecto al crear. */
+  month: string;
+  currentMonth: string;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const bill = editing?.bill ?? null;
+  const [form, setForm] = useState<BillInput>({
+    name: bill?.name ?? "",
+    amount: bill?.amount != null ? Number(bill.amount) : null,
+    currency: bill?.currency ?? "ARS",
+    dueDay: bill?.due_day ?? 10,
+    month: bill?.month ?? month,
+    recurring: bill?.recurring ?? true,
+    endMonth: bill?.end_month ?? null,
+  });
+  const set = (patch: Partial<BillInput>) => setForm((f) => ({ ...f, ...patch }));
+
+  function run(action: () => Promise<{ success: boolean; error?: string }>) {
+    startTransition(async () => {
+      const r = await action();
+      if (!r.success) {
+        toast.error(r.error ?? "No se pudo guardar");
+        return;
+      }
+      setConfirmDelete(false);
+      onClose();
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <Sheet open={editing != null && !confirmDelete} onOpenChange={(o) => !o && onClose()}>
+        <SheetContent
+          side="bottom"
+          className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+        >
+          <SheetHeader>
+            <SheetTitle>{bill ? "Editar vencimiento" : "Nuevo vencimiento"}</SheetTitle>
+            <SheetDescription>Un servicio o pago con su día de vencimiento, para no olvidarte.</SheetDescription>
+          </SheetHeader>
+
+          <div className="space-y-4 px-4 pb-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="bill-name">¿Qué tenés que pagar?</Label>
+              <Input
+                id="bill-name"
+                list="bill-suggestions"
+                value={form.name}
+                maxLength={40}
+                placeholder="Ej: Luz"
+                onChange={(e) => set({ name: e.target.value })}
+                className="h-10"
+              />
+              <datalist id="bill-suggestions">
+                {SUGGESTIONS.map((d) => (
+                  <option key={d} value={d} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(["ARS", "USD"] as const).map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={cn(fieldOption(form.currency === c), "text-center")}
+                  onClick={() => set({ currency: c })}
+                >
+                  {c === "ARS" ? "Pesos" : "Dólares"}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Monto aproximado (opcional)</Label>
+              <AmountInput
+                value={form.amount}
+                onChange={(v) => set({ amount: v ?? null })}
+                prefix={form.currency === "USD" ? "u$s" : "$"}
+                size="lg"
+              />
+            </div>
+
+            {!bill && (
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    [true, "Todos los meses"],
+                    [false, "Una vez"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={cn(fieldOption(form.recurring === value), "text-center")}
+                    onClick={() => set({ recurring: value })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="min-w-0 space-y-1.5">
+                <Label>Vence el día</Label>
+                <Stepper
+                  value={String(form.dueDay)}
+                  onPrev={() => set({ dueDay: Math.max(1, form.dueDay - 1) })}
+                  onNext={() => set({ dueDay: Math.min(31, form.dueDay + 1) })}
+                  prevDisabled={form.dueDay <= 1}
+                  nextDisabled={form.dueDay >= 31}
+                  prevLabel="Día anterior"
+                  nextLabel="Día siguiente"
+                  numeric
+                />
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <Label>{form.recurring ? "Desde" : "Mes"}</Label>
+                <Stepper
+                  value={monthName(form.month)}
+                  onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
+                  onNext={() => set({ month: shiftMonthKey(form.month, 1) })}
+                  prevLabel="Mes anterior"
+                  nextLabel="Mes siguiente"
+                />
+              </div>
+            </div>
+
+            {bill?.recurring && (
+              <div className="space-y-1.5">
+                <Label>Hasta</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className={cn(fieldOption(form.endMonth == null), "text-center")}
+                    onClick={() => set({ endMonth: null })}
+                  >
+                    Sin fin
+                  </button>
+                  <button
+                    type="button"
+                    className={cn(fieldOption(form.endMonth != null), "text-center")}
+                    onClick={() =>
+                      set({ endMonth: form.endMonth ?? (currentMonth < form.month ? form.month : currentMonth) })
+                    }
+                  >
+                    Hasta un mes
+                  </button>
+                </div>
+                {form.endMonth != null && (
+                  <Stepper
+                    value={monthName(form.endMonth)}
+                    onPrev={() => set({ endMonth: shiftMonthKey(form.endMonth!, -1) })}
+                    onNext={() => set({ endMonth: shiftMonthKey(form.endMonth!, 1) })}
+                    prevDisabled={form.endMonth <= form.month}
+                    prevLabel="Mes anterior"
+                    nextLabel="Mes siguiente"
+                  />
+                )}
+              </div>
+            )}
+
+            <Button
+              className="btn-glass-primary h-10 w-full"
+              disabled={pending}
+              onClick={() => run(() => (bill ? updateBill(bill.id, form) : createBill(form)))}
+            >
+              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Guardar
+            </Button>
+            {bill && (
+              <Button
+                variant="ghost"
+                className="h-10 w-full text-destructive"
+                disabled={pending}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Eliminar
+              </Button>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <DeleteConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Eliminar vencimiento"
+        description={
+          bill?.recurring
+            ? `${bill.name}: se borra de todos los meses, también los pagados. Si dejaste de pagarlo, mejor ponele un último mes.`
+            : (bill?.name ?? "")
+        }
+        pending={pending}
+        onConfirm={() => bill && run(() => deleteBill(bill.id))}
+      />
+    </>
+  );
+}

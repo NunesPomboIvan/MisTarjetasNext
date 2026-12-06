@@ -523,6 +523,8 @@ export interface Database {
           recurring: boolean;
           /** Último mes de un crédito mensual. null = sin fin. */
           end_month: string | null;
+          /** credit = te deben; debt = debés. */
+          kind: CreditKind;
           created_at: string;
         };
         Insert: {
@@ -540,6 +542,7 @@ export interface Database {
           collected_date?: string | null;
           recurring?: boolean;
           end_month?: string | null;
+          kind?: CreditKind;
           created_at?: string;
         };
         Update: {
@@ -573,6 +576,66 @@ export interface Database {
         };
         Update: {
           collected_date?: string | null;
+        };
+        Relationships: [];
+      };
+      bills: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          amount: number | null;
+          currency: Currency;
+          due_day: number;
+          month: string;
+          recurring: boolean;
+          end_month: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          amount?: number | null;
+          currency?: Currency;
+          due_day: number;
+          month: string;
+          recurring?: boolean;
+          end_month?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          amount?: number | null;
+          currency?: Currency;
+          due_day?: number;
+          month?: string;
+          end_month?: string | null;
+        };
+        Relationships: [];
+      };
+      bill_payments: {
+        Row: {
+          id: string;
+          user_id: string;
+          bill_id: string;
+          month: string;
+          paid_date: string | null;
+          amount: number | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          bill_id: string;
+          month: string;
+          paid_date?: string | null;
+          amount?: number | null;
+          created_at?: string;
+        };
+        Update: {
+          paid_date?: string | null;
+          amount?: number | null;
         };
         Relationships: [];
       };
@@ -657,6 +720,9 @@ export type BudgetLine = Tables<"budget_lines">;
 export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
 export type CreditPayment = Tables<"credit_payments">;
+export type CreditKind = "credit" | "debt";
+export type Bill = Tables<"bills">;
+export type BillPayment = Tables<"bill_payments">;
 
 export type CardPeriodPayment = Tables<"card_period_payments">;
 export type CardPeriodPaymentInsert = TablesInsert<"card_period_payments">;

@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { Home, CalendarDays, ReceiptText, MoreHorizontal, Plus } from "lucide-react";
-import { cn, formatDate, nowInArgentina } from "@/lib/utils";
+import { Home, CalendarDays, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { GuardedLink } from "./guarded-link";
 import { useNavigationBlocker } from "./navigation-blocker";
 
@@ -15,20 +15,20 @@ interface NavItem {
 
 // El detalle de una tarjeta (/cards/:id) se abre desde el carrusel del inicio;
 // el listado/gestión de tarjetas (/cards) y los préstamos viven en Cuenta.
-// "Resumen" es el detalle del período actual; el resto de los períodos
-// (listado y otros meses) cae en "Períodos".
-function buildNavItems(currentPeriodHref: string): NavItem[] {
+// "Presupuesto" es el resumen financiero del mes; todos los períodos
+// (listado y detalle de cada mes) caen en "Períodos".
+function buildNavItems(): NavItem[] {
   return [
     { href: "/",               label: "Inicio",   icon: Home,           match: (p) => p === "/" || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
-    { href: "/periodos",     label: "Períodos", icon: CalendarDays,   match: (p) => p.startsWith("/periodos") && p !== currentPeriodHref },
-    { href: currentPeriodHref, label: "Resumen",  icon: ReceiptText,    match: (p) => p === currentPeriodHref },
-    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") },
+    { href: "/periodos",       label: "Períodos",    icon: CalendarDays, match: (p) => p.startsWith("/periodos") },
+    { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p.startsWith("/presupuesto") },
+    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/vencimientos") },
   ];
 }
 
 export function BottomNav() {
   const pathname = usePathname() ?? "/";
-  const NAV_ITEMS = buildNavItems(`/periodos/${formatDate(nowInArgentina(), "yyyy-MM")}`);
+  const NAV_ITEMS = buildNavItems();
   const router = useRouter();
   const { isBlocked, message } = useNavigationBlocker();
 

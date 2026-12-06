@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -40,8 +40,75 @@ type Editing = { credit: Credit | null } | null;
 const monthName = (key: string) =>
   capitalize(formatDate(parseLocalDate(`${key}-01`), "MMM yyyy")).replace(".", "");
 
+/** Créditos (plata que te deben) o deudas (plata que debés): misma pantalla, otros textos. */
+export type CreditKind = "credit" | "debt";
+
+const COPY = {
+  credit: {
+    base: "/creditos",
+    hero: "A cobrar en",
+    done: "Cobrado",
+    doneList: "Cobrados",
+    total: "Te deben en total",
+    newOne: "Nuevo crédito",
+    edit: "Editar crédito",
+    nobody: "Nadie te debe en",
+    personOverdue: "Tiene cobros vencidos",
+    allDone: "Todo cobrado",
+    personHero: "Te debe",
+    nothingPending: "No te debe nada 🎉",
+    noneDone: "Todavía no le cobraste ninguno",
+    doneOn: "cobrado el",
+    markDone: "Marcar como cobrado",
+    sheetDesc: "Plata que te deben. Se suma al presupuesto del mes de cobro.",
+    who: "¿Quién te debe?",
+    month: "Mes de cobro",
+    monthlyHelp:
+      "Se repite todos los meses y cada mes lo marcás como cobrado. Podés ponerle un último mes cuando quieras.",
+    deleteTitle: "Eliminar crédito",
+    deleteMonthly:
+      "se borra el crédito mensual con todos sus meses, también los cobrados. Si sólo dejó de pagarte, mejor ponele un último mes.",
+    filter: "Filtrar créditos",
+    fallback: "Préstamo",
+    avatar: "linear-gradient(135deg, #FFB020, #E08A00)",
+  },
+  debt: {
+    base: "/deudas",
+    hero: "A pagar en",
+    done: "Pagado",
+    doneList: "Pagadas",
+    total: "Debés en total",
+    newOne: "Nueva deuda",
+    edit: "Editar deuda",
+    nobody: "No le debés a nadie en",
+    personOverdue: "Tiene pagos vencidos",
+    allDone: "Todo pagado",
+    personHero: "Le debés",
+    nothingPending: "No le debés nada 🎉",
+    noneDone: "Todavía no le pagaste ninguna",
+    doneOn: "pagado el",
+    markDone: "Marcar como pagado",
+    sheetDesc: "Plata que debés. Se resta del presupuesto del mes de pago.",
+    who: "¿A quién le debés?",
+    month: "Mes de pago",
+    monthlyHelp:
+      "Se repite todos los meses y cada mes la marcás como pagada. Podés ponerle un último mes cuando quieras.",
+    deleteTitle: "Eliminar deuda",
+    deleteMonthly:
+      "se borra la deuda mensual con todos sus meses, también los pagados. Si ya no le pagás, mejor ponele un último mes.",
+    filter: "Filtrar deudas",
+    fallback: "Deuda",
+    avatar: "linear-gradient(135deg, #FF6B6B, #D9363E)",
+  },
+} as const;
+
+const KindContext = createContext<CreditKind>("credit");
+const useKind = () => useContext(KindContext);
+const useCopy = () => COPY[useKind()];
+
 /** Link al detalle de una persona. */
-export const personHref = (debtor: string) => `/creditos/${encodeURIComponent(debtor.trim())}`;
+export const personHref = (debtor: string, kind: CreditKind = "credit") =>
+  `${COPY[kind].base}/${encodeURIComponent(debtor.trim())}`;
 
 interface Person {
   debtor: string;
@@ -80,6 +147,7 @@ interface CreditsPeopleViewProps {
   currentMonth: string;
   /** Mes que se muestra al entrar (?m= o el actual). */
   initialMonth: string;
+  kind?: CreditKind;
 }
 
 /**
@@ -87,12 +155,21 @@ interface CreditsPeopleViewProps {
  * con quién te debe ese mes y cada cobro para marcar; abajo, todas las
  * personas con lo que te deben en total.
  */
-export function CreditsPeopleView({
+export function CreditsPeopleView({ kind = "credit", ...props }: CreditsPeopleViewProps) {
+  return (
+    <KindContext.Provider value={kind}>
+      <PeopleView {...props} />
+    </KindContext.Provider>
+  );
+}
+
+function PeopleView({
   occurrences,
   rate,
   currentMonth,
   initialMonth,
-}: CreditsPeopleViewProps) {
+}: Omit<CreditsPeopleViewProps, "kind">) {
+  const copy = useCopy();
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
   const [month, setMonth] = useState(initialMonth);
@@ -110,7 +187,7 @@ export function CreditsPeopleView({
     const next = shiftMonthKey(month, delta);
     setMonth(next);
     // La URL refleja el mes (para volver o recargar) sin navegar.
-    window.history.replaceState(null, "", `/creditos?m=${next}`);
+    window.history.replaceState(null, "", `${copy.base}?m=${next}`);
   }
 
   // Del mes elegido, agrupado por persona.
@@ -160,16 +237,16 @@ export function CreditsPeopleView({
       </nav>
 
       <section className="glass-card rounded-[20px] px-5 py-[18px]">
-        <p className="text-[12px] font-medium text-muted-foreground">A cobrar en {monthLabel}</p>
+        <p className="text-[12px] font-medium text-muted-foreground">{copy.hero} {monthLabel}</p>
         <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
           {formatCurrency(monthPending)}
         </p>
         <p className="mt-2 text-[12px] text-muted-foreground">
-          Cobrado:{" "}
+          {copy.done}:{" "}
           <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
             {formatCurrency(monthCollected)}
           </span>
-          {" · "}Te deben en total:{" "}
+          {" · "}{copy.total}:{" "}
           <span className="font-semibold tabular-nums text-foreground">
             {formatCurrency(totalPending)}
           </span>
@@ -179,14 +256,14 @@ export function CreditsPeopleView({
           onClick={() => setEditing({ credit: null })}
         >
           <Plus className="h-4 w-4" />
-          Nuevo crédito
+          {copy.newOne}
         </Button>
       </section>
 
       {/* Quién te debe en este mes, con cada cobro para marcar */}
       {monthGroups.length === 0 ? (
         <p className="py-4 text-center text-[13px] text-muted-foreground">
-          Nadie te debe en {monthLabel}
+          {copy.nobody} {monthLabel}
         </p>
       ) : (
         monthGroups.map((g) => (
@@ -266,6 +343,8 @@ function PeopleSection({
   muted?: boolean;
   children?: React.ReactNode;
 }) {
+  const kind = useKind();
+  const copy = COPY[kind];
   return (
     <section className="space-y-2">
       <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
@@ -277,7 +356,7 @@ function PeopleSection({
           return (
             <Link
               key={p.debtor}
-              href={personHref(p.debtor)}
+              href={personHref(p.debtor, kind)}
               className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50 active:bg-muted/80"
             >
               <Avatar name={p.debtor} muted={muted || p.pendingCount === 0} />
@@ -293,7 +372,7 @@ function PeopleSection({
                       overdue ? "font-semibold text-[#FF9F0A]" : "text-muted-foreground"
                     )}
                   >
-                    {overdue ? "Tiene cobros vencidos" : "Todo cobrado"}
+                    {overdue ? copy.personOverdue : copy.allDone}
                   </span>
                 )}
               </span>
@@ -313,13 +392,14 @@ function PeopleSection({
 }
 
 function Avatar({ name, muted }: { name: string; muted?: boolean }) {
+  const copy = useCopy();
   return (
     <span
       className={cn(
         "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-display text-[15px] font-bold text-white",
         muted && "opacity-50"
       )}
-      style={{ background: "linear-gradient(135deg, #FFB020, #E08A00)" }}
+      style={{ background: copy.avatar }}
     >
       {name.charAt(0).toUpperCase()}
     </span>
@@ -334,16 +414,27 @@ interface CreditsPersonViewProps {
   debtors: string[];
   rate: number | null;
   currentMonth: string;
+  kind?: CreditKind;
 }
 
 /** Detalle de una persona: sus créditos, cobrar y cargar nuevos. */
-export function CreditsPersonView({
+export function CreditsPersonView({ kind = "credit", ...props }: CreditsPersonViewProps) {
+  return (
+    <KindContext.Provider value={kind}>
+      <PersonView {...props} />
+    </KindContext.Provider>
+  );
+}
+
+function PersonView({
   debtor,
   occurrences,
   debtors,
   rate,
   currentMonth,
-}: CreditsPersonViewProps) {
+}: Omit<CreditsPersonViewProps, "kind">) {
+  const kind = useKind();
+  const copy = COPY[kind];
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("pending");
   const [editing, setEditing] = useState<Editing>(null);
@@ -365,7 +456,7 @@ export function CreditsPersonView({
   return (
     <>
       <section className="glass-card rounded-[20px] px-5 py-[18px]">
-        <p className="text-[12px] font-medium text-muted-foreground">Te debe</p>
+        <p className="text-[12px] font-medium text-muted-foreground">{copy.personHero}</p>
         <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
           {formatCurrency(totalPending)}
         </p>
@@ -379,7 +470,7 @@ export function CreditsPersonView({
           onClick={() => setEditing({ credit: null })}
         >
           <Plus className="h-4 w-4" />
-          Nuevo crédito
+          {copy.newOne}
         </Button>
       </section>
 
@@ -418,16 +509,16 @@ export function CreditsPersonView({
       <TypeSwitch
         options={[
           { value: "pending", label: "Pendientes" },
-          { value: "collected", label: "Cobrados" },
+          { value: "collected", label: copy.doneList },
         ]}
         value={filter}
         onChange={setFilter}
-        aria-label="Filtrar créditos"
+        aria-label={copy.filter}
       />
 
       {visible.length === 0 ? (
         <p className="py-8 text-center text-[13px] text-muted-foreground">
-          {filter === "pending" ? "No te debe nada 🎉" : "Todavía no le cobraste ninguno"}
+          {filter === "pending" ? copy.nothingPending : copy.noneDone}
         </p>
       ) : (
         <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
@@ -451,7 +542,7 @@ export function CreditsPersonView({
         onClose={() => setEditing(null)}
         // Si le cambiaron el nombre, el crédito pasa a otra persona: vamos ahí.
         onSaved={(saved) => {
-          if (saved.trim() !== debtor) router.replace(personHref(saved));
+          if (saved.trim() !== debtor) router.replace(personHref(saved, kind));
         }}
       />
     </>
@@ -471,6 +562,7 @@ function CreditRow({
    *  está arriba), sólo "cobrado el…" o "vencido" si corresponde. */
   compact?: boolean;
 }) {
+  const copy = useCopy();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const c = occ.credit;
@@ -496,12 +588,12 @@ function CreditRow({
 
   const note = compact
     ? occ.collected && occ.collectedDate
-      ? `Cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM")}`
+      ? `${capitalize(copy.doneOn)} ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM")}`
       : overdue
         ? "Vencido"
         : null
     : occ.collected && occ.collectedDate
-      ? `${monthName(occ.month)} · cobrado el ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
+      ? `${monthName(occ.month)} · ${copy.doneOn} ${formatDate(parseLocalDate(occ.collectedDate), "dd/MM/yyyy")}`
       : `${overdue ? "Vencido · " : ""}${monthName(occ.month)}`;
 
   return (
@@ -510,7 +602,7 @@ function CreditRow({
         type="button"
         onClick={toggle}
         disabled={pending}
-        aria-label={occ.collected ? "Marcar como pendiente" : "Marcar como cobrado"}
+        aria-label={occ.collected ? "Marcar como pendiente" : copy.markDone}
         className={cn(
           "flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 transition-colors",
           occ.collected
@@ -536,7 +628,7 @@ function CreditRow({
               compact ? "text-[13px]" : "text-[14px] font-medium"
             )}
           >
-            {detail || "Préstamo"}
+            {detail || copy.fallback}
           </span>
           {note && (
             <span
@@ -580,6 +672,8 @@ function CreditSheet({
   /** Después de guardar (no al borrar), con el nombre guardado. */
   onSaved?: (debtor: string) => void;
 }) {
+  const kind = useKind();
+  const copy = COPY[kind];
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -613,7 +707,7 @@ function CreditSheet({
   }
 
   const n = mode === "installments" ? (form.installments ?? 2) : 1;
-  const payload: CreditInput = { ...form, installments: n, recurring: !credit && monthly };
+  const payload: CreditInput = { ...form, installments: n, recurring: !credit && monthly, kind };
 
   return (
     <>
@@ -623,13 +717,13 @@ function CreditSheet({
           className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
         >
           <SheetHeader>
-            <SheetTitle>{credit ? "Editar crédito" : "Nuevo crédito"}</SheetTitle>
-            <SheetDescription>Plata que te deben. Se suma al presupuesto del mes de cobro.</SheetDescription>
+            <SheetTitle>{credit ? copy.edit : copy.newOne}</SheetTitle>
+            <SheetDescription>{copy.sheetDesc}</SheetDescription>
           </SheetHeader>
 
           <div className="space-y-4 px-4 pb-4">
             <div className="space-y-1.5">
-              <Label htmlFor="credit-debtor">¿Quién te debe?</Label>
+              <Label htmlFor="credit-debtor">{copy.who}</Label>
               <Input
                 id="credit-debtor"
                 list="credit-debtors"
@@ -709,7 +803,7 @@ function CreditSheet({
                 iPhone el de mes nativo es más ancho y se montaba sobre Cuotas. */}
             <div className={cn("grid gap-2", mode === "installments" && !credit ? "grid-cols-2" : "grid-cols-1")}>
               <div className="min-w-0 space-y-1.5">
-                <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : "Mes de cobro"}</Label>
+                <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : copy.month}</Label>
                 <Stepper
                   value={monthName(form.month)}
                   onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
@@ -770,8 +864,7 @@ function CreditSheet({
 
             {monthly && !credit && (
               <p className="text-[12px] text-muted-foreground">
-                Se repite todos los meses y cada mes lo marcás como cobrado. Podés ponerle un
-                último mes cuando quieras.
+                {copy.monthlyHelp}
               </p>
             )}
 
@@ -815,10 +908,10 @@ function CreditSheet({
       <DeleteConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Eliminar crédito"
+        title={copy.deleteTitle}
         description={
           credit?.recurring
-            ? `${credit.debtor}: se borra el crédito mensual con todos sus meses, también los cobrados. Si sólo dejó de pagarte, mejor ponele un último mes.`
+            ? `${credit.debtor}: ${copy.deleteMonthly}`
             : `${credit?.debtor ?? ""}: ${credit ? formatCurrency(Number(credit.amount), credit.currency) : ""}`
         }
         pending={pending}
@@ -836,7 +929,7 @@ function CreditSheet({
 }
 
 /** Valor con botones a los costados: ‹ Dic 2026 › o − 3 +. */
-function Stepper({
+export function Stepper({
   value,
   onPrev,
   onNext,

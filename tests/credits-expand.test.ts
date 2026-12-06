@@ -18,6 +18,7 @@ function credit(extra: Partial<Credit>): Credit {
     collected_date: null,
     recurring: false,
     end_month: null,
+    kind: "credit",
     created_at: "",
     ...extra,
   };

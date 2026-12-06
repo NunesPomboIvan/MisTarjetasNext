@@ -3,7 +3,7 @@ import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { expandCredits } from "@/lib/credits/expand";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
-import type { Credit, CreditPayment } from "@/lib/supabase/database.types";
+import type { Credit, CreditKind, CreditPayment } from "@/lib/supabase/database.types";
 
 /**
  * Créditos desplegados en cobros por mes para las pantallas de Créditos:
@@ -11,7 +11,9 @@ import type { Credit, CreditPayment } from "@/lib/supabase/database.types";
  */
 export async function loadCreditOccurrences(
   /** Meses después del actual hasta donde desplegar los mensuales. */
-  monthsAhead = 0
+  monthsAhead = 0,
+  /** Créditos (te deben) o deudas (debés). */
+  kind: CreditKind = "credit"
 ) {
   const supabase = await createClient();
   const {
@@ -31,7 +33,8 @@ export async function loadCreditOccurrences(
     getGlobalExchangeRate(),
   ]);
 
-  const credits = (data ?? []) as Credit[];
+  // Sin la migración 0020 no hay `kind`: todo es crédito.
+  const credits = ((data ?? []) as Credit[]).filter((c) => (c.kind ?? "credit") === kind);
   const currentMonth = formatDate(nowInArgentina(), "yyyy-MM");
   const occurrences = expandCredits(
     credits,

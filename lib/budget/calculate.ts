@@ -3,7 +3,7 @@
  *
  * Cuentas del presupuesto mensual (Cuenta → Presupuesto). Replica la planilla:
  *
- *   Ingresos + Créditos − Tarjetas/Préstamos − Gastos = Disponible
+ *   Ingresos + Créditos − Tarjetas/Préstamos − Gastos − Deudas = Disponible
  *
  * El disponible se reparte en "destinos" (USD inmueble, USD personales…) y lo
  * que sobra queda como "Inversiones". Inversión total = Inversiones + los
@@ -28,6 +28,8 @@ export interface BudgetSummary {
   expenses: BudgetRow[];
   allocations: BudgetRow[];
   credits: number;
+  /** Deudas a pagar en el mes (en pesos). */
+  debts: number;
   cardsLoans: number;
   totalIncome: number;
   totalExpense: number;
@@ -45,6 +47,8 @@ interface BudgetParams {
   /** line_id → monto del mes (pisa default_amount). */
   monthValues: Map<string, number>;
   credits: Pick<Credit, "amount" | "currency">[];
+  /** Deudas del mes (plata que debés): restan como un gasto. */
+  debts?: Pick<Credit, "amount" | "currency">[];
   cardsLoans: number;
   /** ARS por 1 USD. null = sin TC (los USD cuentan 0). */
   rate: number | null;
@@ -60,6 +64,7 @@ export function computeBudget({
   lines,
   monthValues,
   credits,
+  debts = [],
   cardsLoans,
   rate,
 }: BudgetParams): BudgetSummary {
@@ -77,13 +82,13 @@ export function computeBudget({
   const allocations = rows.filter((r) => r.line.kind === "allocation");
 
   const sum = (rs: BudgetRow[]) => rs.reduce((s, r) => s + r.ars, 0);
-  const creditsTotal = credits.reduce(
-    (s, c) => s + toArsAmount(Number(c.amount), c.currency, rate),
-    0
-  );
+  const arsSum = (cs: Pick<Credit, "amount" | "currency">[]) =>
+    cs.reduce((s, c) => s + toArsAmount(Number(c.amount), c.currency, rate), 0);
+  const creditsTotal = arsSum(credits);
+  const debtsTotal = arsSum(debts);
 
   const totalIncome = sum(incomes) + creditsTotal;
-  const totalExpense = sum(expenses) + cardsLoans;
+  const totalExpense = sum(expenses) + cardsLoans + debtsTotal;
   const available = totalIncome - totalExpense;
   const allocated = sum(allocations);
   const remainder = available - allocated;
@@ -98,6 +103,7 @@ export function computeBudget({
     expenses,
     allocations,
     credits: creditsTotal,
+    debts: debtsTotal,
     cardsLoans,
     totalIncome,
     totalExpense,

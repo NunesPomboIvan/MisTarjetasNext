@@ -23,6 +23,8 @@ export interface CreditInput {
   recurring?: boolean;
   /** Sólo al editar un mensual: último mes (null = sin fin). */
   endMonth?: string | null;
+  /** Sólo al crear: crédito (te deben) o deuda (debés). */
+  kind?: "credit" | "debt";
 }
 
 async function getUserClient() {
@@ -37,12 +39,13 @@ function done(error: { message: string } | null): CreditResult {
   if (error) return { success: false, error: error.message };
   // Los créditos alimentan el presupuesto.
   revalidatePath("/creditos", "layout");
+  revalidatePath("/deudas", "layout");
   revalidatePath("/presupuesto", "layout");
   return { success: true };
 }
 
 function validate(input: CreditInput): string | null {
-  if (!input.debtor.trim()) return "Indicá quién te debe";
+  if (!input.debtor.trim()) return "Indicá la persona";
   if (input.debtor.trim().length > 40) return "Nombre: máximo 40 caracteres";
   if (!(input.amount > 0)) return "Ingresá un monto mayor a 0";
   if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
@@ -72,6 +75,7 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
       currency: input.currency,
       month: input.month,
       recurring: true,
+      kind: input.kind ?? "credit",
     });
     return done(error);
   }
@@ -88,6 +92,7 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     group_id: groupId,
     installment: n > 1 ? i + 1 : null,
     installments: n > 1 ? n : null,
+    kind: input.kind ?? "credit",
   }));
 
   const { error } = await supabase.from("credits").insert(rows);

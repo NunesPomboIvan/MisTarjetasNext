@@ -11,7 +11,9 @@ import {
   Shield,
   ChevronRight,
   HandCoins,
+  HandHelping,
   PiggyBank,
+  ReceiptText,
 } from "lucide-react";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import { SignOutButton } from "@/components/shared/sign-out-button";
@@ -83,7 +85,7 @@ async function getRowValues(activeTitularId: string | null | undefined) {
       // Créditos pendientes (si la migración 0018 no está aplicada viene null).
       supabase
         .from("credits")
-        .select("debtor")
+        .select("*")
         .eq("user_id", user.id)
         .eq("collected", false),
     ]);
@@ -138,11 +140,15 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     close: toValue(nextClose),
     loans: allLoans.length > 0 ? { text: String(allLoans.length) } : undefined,
     // Cantidad de personas que deben plata.
-    credits:
-      credits && credits.length > 0
-        ? { text: String(new Set(credits.map((c) => c.debtor.trim())).size) }
-        : undefined,
+    credits: peopleCount(credits, "credit"),
+    debts: peopleCount(credits, "debt"),
   };
+}
+
+/** Cantidad de personas con créditos (o deudas) sin cobrar (o pagar). */
+function peopleCount(rows: { debtor: string; kind?: string }[] | null, kind: "credit" | "debt") {
+  const n = new Set((rows ?? []).filter((c) => (c.kind ?? "credit") === kind).map((c) => c.debtor.trim())).size;
+  return n > 0 ? { text: String(n) } : undefined;
 }
 
 export default async function MorePage() {
@@ -197,7 +203,7 @@ export default async function MorePage() {
           href="/pagos"
           icon={<CalendarClock />}
           color="#FF9F0A"
-          label="Vencimientos"
+          label="Vencimiento de tarjetas"
           subtitle="Cuándo pagás cada una"
           value={values.due}
         />
@@ -224,7 +230,7 @@ export default async function MorePage() {
         />
       </MoreSection>
 
-      {/* Finanzas: presupuesto mensual y plata que nos deben */}
+      {/* Finanzas: presupuesto mensual, vencimientos y plata que nos deben / debemos */}
       <MoreSection title="Finanzas">
         <MoreRow
           href="/presupuesto"
@@ -234,12 +240,27 @@ export default async function MorePage() {
           subtitle="Ingresos, gastos e inversión del mes"
         />
         <MoreRow
+          href="/vencimientos"
+          icon={<ReceiptText />}
+          color="#FF9F0A"
+          label="Vencimientos"
+          subtitle="Servicios y tarjetas a pagar"
+        />
+        <MoreRow
           href="/creditos"
           icon={<HandCoins />}
           color="#FFB020"
           label="Créditos"
           subtitle="Quién te debe plata"
           value={values.credits}
+        />
+        <MoreRow
+          href="/deudas"
+          icon={<HandHelping />}
+          color="#FF453A"
+          label="Deudas"
+          subtitle="A quién le debés plata"
+          value={values.debts}
           last
         />
       </MoreSection>

@@ -130,6 +130,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     month: o.month,
     collected: o.collected,
     debtor: o.credit.debtor.trim(),
+    // Sin la migración 0020 no viene: todo es crédito.
+    kind: o.credit.kind ?? "credit",
     detail:
       [
         o.credit.description,
@@ -137,7 +139,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         o.credit.recurring ? "Mensual" : null,
       ]
         .filter(Boolean)
-        .join(" · ") || "Préstamo",
+        .join(" · ") || (o.credit.kind === "debt" ? "Deuda" : "Préstamo"),
   }));
 
   const rateByMonth: Record<string, number> = {};
