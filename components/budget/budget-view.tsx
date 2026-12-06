@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Plus } from "lucide-react";
 import { addBudgetEntry, setBudgetAmount, setBudgetMonthRate } from "@/actions/budget";
 import { AmountInput } from "@/components/expenses/amount-input";
+import { NewCreditSheet } from "@/components/credits/credits-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,6 +79,11 @@ export function BudgetView({
   globalRate,
 }: BudgetViewProps) {
   const [editing, setEditing] = useState<Editing>(null);
+  // Alta de un crédito o una deuda sin salir del presupuesto.
+  const [newCredit, setNewCredit] = useState<"credit" | "debt" | null>(null);
+  const peopleOf = (kind: "credit" | "debt") => [
+    ...new Set(credits.filter((c) => (c.kind === "debt") === (kind === "debt")).map((c) => c.debtor)),
+  ];
   const [month, setMonth] = useState(initialMonth);
   const monthLabel = monthLabelOf(month);
 
@@ -121,7 +127,9 @@ export function BudgetView({
   const withValues = useMemo(() => new Set(values.map((v) => v.line_id)), [values]);
   const visible = (r: BudgetRow) =>
     r.custom || Number(r.line.default_amount) !== 0 || !withValues.has(r.line.id);
-  const incomes = s.incomes.filter(visible);
+  // Ingresos: sólo los que tienen monto este mes (los vacíos, como el
+  // "Ingresos" sugerido, no suman nada; se cargan con "Agregar ingreso").
+  const incomes = s.incomes.filter((r) => r.amount !== 0);
   const expenses = s.expenses.filter(visible);
   const incomeTotal = incomes.reduce((sum, r) => sum + r.ars, 0);
 
@@ -217,8 +225,9 @@ export function BudgetView({
             sign="+"
           />
         ) : (
-          creditsByDebtor.map((g) => <PersonRow key={g.debtor} group={g} kind="credit" />)
+          <PeopleGroup groups={creditsByDebtor} kind="credit" />
         )}
+        <AddRow label="Agregar crédito" onClick={() => setNewCredit("credit")} />
       </BudgetSection>
 
       <BudgetSection title="Egresos" total={s.totalExpense} sign="−">
@@ -243,8 +252,9 @@ export function BudgetView({
             sign="−"
           />
         ) : (
-          debtsByPerson.map((g) => <PersonRow key={g.debtor} group={g} kind="debt" />)
+          <PeopleGroup groups={debtsByPerson} kind="debt" />
         )}
+        <AddRow label="Agregar deuda" onClick={() => setNewCredit("debt")} />
       </BudgetSection>
 
       <BudgetSection title="Ahorro e inversiones">
@@ -285,6 +295,14 @@ export function BudgetView({
         onClose={() => setEditing(null)}
       />
 
+      <NewCreditSheet
+        kind={newCredit ?? "credit"}
+        open={newCredit != null}
+        debtors={peopleOf(newCredit ?? "credit")}
+        month={month}
+        onClose={() => setNewCredit(null)}
+      />
+
       <AddEntrySheet
         key={editing?.kind === "add" ? `add-${editing.lineKind}` : "add-none"}
         lineKind={editing?.kind === "add" ? editing.lineKind : null}
@@ -294,6 +312,59 @@ export function BudgetView({
         onClose={() => setEditing(null)}
       />
     </>
+  );
+}
+
+/**
+ * Créditos (o deudas) del mes en un solo renglón con el total; al tocarlo se
+ * despliega cada persona con su detalle.
+ */
+function PeopleGroup({ groups, kind }: { groups: PersonGroup[]; kind: "credit" | "debt" }) {
+  const [open, setOpen] = useState(false);
+  const debt = kind === "debt";
+  const total = groups.reduce((s, g) => s + g.total, 0);
+  const n = groups.length;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-medium text-foreground">
+            {debt ? "Deudas" : "Créditos"}
+          </span>
+          <span className="block truncate text-[12px] text-muted-foreground">
+            {debt
+              ? `Le debés a ${n} persona${n === 1 ? "" : "s"}`
+              : `${n} persona${n === 1 ? " te debe" : "s te deben"}`}
+          </span>
+        </span>
+        <span
+          className={cn(
+            "flex-shrink-0 text-[14px] font-semibold tabular-nums",
+            debt ? "text-destructive" : "text-foreground"
+          )}
+        >
+          {signed(fmtMoney(total), debt ? "−" : "+", total === 0)}
+        </span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 flex-shrink-0 text-muted-foreground/70 transition-transform",
+            open && "rotate-180"
+          )}
+        />
+      </button>
+      {open && (
+        <div className="border-t border-border/60 bg-muted/20 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+          {groups.map((g) => (
+            <PersonRow key={g.debtor} group={g} kind={kind} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

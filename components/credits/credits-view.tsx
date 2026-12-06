@@ -692,6 +692,35 @@ function CreditRow({
   );
 }
 
+/** Alta de un crédito o una deuda desde otra pantalla (el presupuesto). */
+export function NewCreditSheet({
+  kind,
+  open,
+  debtors,
+  month,
+  onClose,
+}: {
+  kind: CreditKind;
+  open: boolean;
+  /** Personas ya cargadas, para el desplegable. */
+  debtors: string[];
+  /** Mes en que cae por defecto. */
+  month: string;
+  onClose: () => void;
+}) {
+  return (
+    <KindContext.Provider value={kind}>
+      <CreditSheet
+        key={open ? `new-${kind}-${month}` : "none"}
+        editing={open ? { credit: null } : null}
+        debtors={debtors}
+        currentMonth={month}
+        onClose={onClose}
+      />
+    </KindContext.Provider>
+  );
+}
+
 function CreditSheet({
   editing,
   debtors,
