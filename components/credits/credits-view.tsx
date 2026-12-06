@@ -18,6 +18,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TypeSwitch } from "@/components/shared/type-switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { DeleteConfirmDialog } from "@/components/shared/delete-confirm-dialog";
 import { fieldOption } from "@/components/shared/field-styles";
 import {
@@ -35,7 +43,10 @@ import type { Credit } from "@/lib/supabase/database.types";
 import type { CreditOccurrence } from "@/lib/credits/expand";
 
 type Filter = "pending" | "collected";
-type Editing = { credit: Credit | null } | null;
+/** Opción del desplegable de personas para escribir una nueva. */
+const NEW_PERSON = "__nueva_persona__";
+/** newPerson: abre el alta escribiendo una persona nueva. */
+type Editing = { credit: Credit | null; newPerson?: boolean } | null;
 
 const monthName = (key: string) =>
   capitalize(formatDate(parseLocalDate(`${key}-01`), "MMM yyyy")).replace(".", "");
@@ -307,7 +318,7 @@ function PeopleView({
       <PeopleSection title="Personas" people={people} currentMonth={currentMonth}>
         <button
           type="button"
-          onClick={() => setEditing({ credit: null })}
+          onClick={() => setEditing({ credit: null, newPerson: true })}
           className="flex w-full items-center gap-3 px-4 py-3 text-[14px] font-medium text-primary transition-colors hover:bg-muted/50"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-full border border-dashed border-primary/50">
@@ -688,6 +699,16 @@ function CreditSheet({
     endMonth: credit?.end_month ?? null,
   });
   const set = (patch: Partial<CreditInput>) => setForm((f) => ({ ...f, ...patch }));
+  // Personas para el desplegable (sin repetir, en orden alfabético).
+  const people = [...new Set(debtors.map((d) => d.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "es")
+  );
+  // Escribiendo una persona nueva (si todavía no hay ninguna, directamente).
+  const [adding, setAdding] = useState(
+    editing?.newPerson === true ||
+      people.length === 0 ||
+      (form.debtor.trim() !== "" && !people.includes(form.debtor.trim()))
+  );
   // Cómo se cobra (sólo al crear): una vez, en cuotas o todos los meses.
   const [mode, setMode] = useState<"once" | "installments" | "monthly">("once");
   const monthly = credit ? credit.recurring : mode === "monthly";
@@ -724,20 +745,57 @@ function CreditSheet({
           <div className="space-y-4 px-4 pb-4">
             <div className="space-y-1.5">
               <Label htmlFor="credit-debtor">{copy.who}</Label>
-              <Input
-                id="credit-debtor"
-                list="credit-debtors"
-                value={form.debtor}
-                maxLength={40}
-                placeholder="Ej: Juan"
-                onChange={(e) => set({ debtor: e.target.value })}
-                className="h-10"
-              />
-              <datalist id="credit-debtors">
-                {debtors.map((d) => (
-                  <option key={d} value={d} />
-                ))}
-              </datalist>
+              {adding ? (
+                <>
+                  <Input
+                    id="credit-debtor"
+                    value={form.debtor}
+                    maxLength={40}
+                    placeholder="Nombre de la persona"
+                    autoFocus={people.length > 0}
+                    onChange={(e) => set({ debtor: e.target.value })}
+                    className="h-10"
+                  />
+                  {people.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-[12px] font-medium text-primary"
+                      onClick={() => {
+                        setAdding(false);
+                        set({ debtor: people.includes(credit?.debtor.trim() ?? "") ? credit!.debtor.trim() : "" });
+                      }}
+                    >
+                      Elegir de la lista
+                    </button>
+                  )}
+                </>
+              ) : (
+                <Select
+                  value={form.debtor.trim() || null}
+                  onValueChange={(v) => {
+                    if (v === NEW_PERSON) {
+                      setAdding(true);
+                      set({ debtor: "" });
+                    } else if (typeof v === "string") set({ debtor: v });
+                  }}
+                >
+                  <SelectTrigger id="credit-debtor" className="h-10 w-full text-[14px]">
+                    <SelectValue placeholder="Elegí una persona" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {people.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p}
+                      </SelectItem>
+                    ))}
+                    <SelectSeparator />
+                    <SelectItem value={NEW_PERSON} className="font-medium text-primary">
+                      <Plus className="h-4 w-4" />
+                      Agregar persona
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="space-y-1.5">
