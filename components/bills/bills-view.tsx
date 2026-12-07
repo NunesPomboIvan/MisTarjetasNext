@@ -45,7 +45,7 @@ import { shiftMonthKey } from "@/lib/vencimientos";
 import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import { CategoryPicker } from "@/components/expenses/category-picker";
+import { CategorySelect } from "@/components/shared/category-select";
 import type { Bill, Category, Currency } from "@/lib/supabase/database.types";
 
 export interface MonthDues {
@@ -639,11 +639,12 @@ function BillSheet({
 
             {canPickCategory && (
               <div className="space-y-1.5">
-                <Label>Categoría (opcional)</Label>
+                <Label htmlFor="bill-category">Categoría (opcional)</Label>
                 <p className="text-[12px] text-muted-foreground">
                   Si un renglón del presupuesto tiene esta categoría, este servicio le suma.
                 </p>
-                <CategoryPicker
+                <CategorySelect
+                  id="bill-category"
                   categories={categories}
                   value={form.categoryId ?? null}
                   onChange={(id) => set({ categoryId: id })}

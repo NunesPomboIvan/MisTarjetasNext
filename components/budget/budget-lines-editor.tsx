@@ -32,7 +32,7 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetLine } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import { CategoryPicker } from "@/components/expenses/category-picker";
+import { CategorySelect } from "@/components/shared/category-select";
 import type { BudgetLine, BudgetLineKind, Category } from "@/lib/supabase/database.types";
 
 const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
@@ -241,7 +241,10 @@ function LineSheet({
   return (
     <>
       <Sheet open={editing != null && !confirmDelete} onOpenChange={(o) => !o && onClose()}>
-        <SheetContent side="bottom" className="rounded-t-3xl pb-[env(safe-area-inset-bottom)]">
+        <SheetContent
+          side="bottom"
+          className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+        >
           <SheetHeader>
             <SheetTitle>{line ? "Editar renglón" : "Nuevo renglón"}</SheetTitle>
             <SheetDescription>
@@ -305,12 +308,13 @@ function LineSheet({
 
             {canPickCategory && form.kind === "expense" && form.currency === "ARS" && (
               <div className="space-y-1.5">
-                <Label>Categoría (opcional)</Label>
+                <Label htmlFor="line-category">Categoría (opcional)</Label>
                 <p className="text-[12px] text-muted-foreground">
                   Lo que gastes en esa categoría (consumos de tarjeta, en el mes en que vence el
                   resumen, y servicios) le va restando al monto. Ej: Comida, $600.000.
                 </p>
-                <CategoryPicker
+                <CategorySelect
+                  id="line-category"
                   categories={categories}
                   value={form.category_id ?? null}
                   onChange={(id) => set({ category_id: id })}
