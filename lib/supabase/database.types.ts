@@ -438,6 +438,8 @@ export interface Database {
           is_investment: boolean;
           sort_order: number;
           archived: boolean;
+          /** Categoría conectada (migración 0023): lo gastado le resta. */
+          category_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -450,6 +452,7 @@ export interface Database {
           is_investment?: boolean;
           sort_order?: number;
           archived?: boolean;
+          category_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -460,6 +463,7 @@ export interface Database {
           is_investment?: boolean;
           sort_order?: number;
           archived?: boolean;
+          category_id?: string | null;
         };
         Relationships: [];
       };
@@ -596,6 +600,8 @@ export interface Database {
           end_month: string | null;
           /** Tarjeta con la que se paga (migración 0022); null = efectivo. */
           card_id?: string | null;
+          /** Categoría (migración 0023). */
+          category_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -609,6 +615,7 @@ export interface Database {
           recurring?: boolean;
           end_month?: string | null;
           card_id?: string | null;
+          category_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -619,6 +626,7 @@ export interface Database {
           month?: string;
           end_month?: string | null;
           card_id?: string | null;
+          category_id?: string | null;
         };
         Relationships: [];
       };

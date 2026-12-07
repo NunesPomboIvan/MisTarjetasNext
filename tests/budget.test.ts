@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeBudget, isMonthKey } from "@/lib/budget/calculate";
+import { computeCategorySpend } from "@/lib/budget/categories";
 import {
   applyBudgetLinesPatch,
   applyBudgetPatch,
@@ -8,7 +9,7 @@ import {
   newTempId,
   type BudgetData,
 } from "@/lib/budget/optimistic";
-import type { BudgetLine } from "@/lib/supabase/database.types";
+import type { Bill, BudgetLine, Card, Expense } from "@/lib/supabase/database.types";
 
 let order = 0;
 function line(
@@ -298,5 +299,137 @@ describe("editor de renglones optimista", () => {
     expect(
       applyBudgetLinesPatch(lines, { type: "reorder", ids: ["B", "A", "C"] }).map((l) => l.id)
     ).toEqual(["B", "A", "C"]);
+  });
+});
+
+describe("renglón conectado a una categoría", () => {
+  const comida = line("Comida", "expense", 600000, { category_id: "cat-comida" });
+  const servicios = line("Servicios", "expense", 0, { category_id: "cat-serv" });
+  const base = {
+    lines: [line("Sueldo", "income", 2000000), comida, servicios],
+    monthValues: new Map<string, number>(),
+    credits: [],
+    rate: 1500,
+  };
+
+  it("lo gastado con tarjeta resta del renglón sin contarse dos veces", () => {
+    const s = computeBudget({
+      ...base,
+      // Los $10.000 de comida ya están dentro de Tarjetas y préstamos.
+      cardsLoans: 10000,
+      categorySpend: { "cat-comida": { inCards: 10000, outside: 0 } },
+    });
+    const row = s.expenses.find((r) => r.line.id === "Comida")!;
+    expect(row.envelope).toEqual({ budget: 600000, spent: 10000, remaining: 590000 });
+    expect(row.amount).toBe(590000);
+    // Sueldo − (590.000 que quedan + 10.000 en tarjetas) = 2.000.000 − 600.000.
+    expect(s.available).toBe(1400000);
+  });
+
+  it("si te pasás, el renglón no resta nada más (ya está en tarjetas)", () => {
+    const s = computeBudget({
+      ...base,
+      cardsLoans: 700000,
+      categorySpend: { "cat-comida": { inCards: 700000, outside: 0 } },
+    });
+    const row = s.expenses.find((r) => r.line.id === "Comida")!;
+    expect(row.envelope!.remaining).toBe(-100000);
+    expect(row.amount).toBe(0);
+    expect(s.available).toBe(1300000);
+  });
+
+  it("los servicios suman al renglón de su categoría", () => {
+    const s = computeBudget({
+      ...base,
+      cardsLoans: 0,
+      categorySpend: { "cat-serv": { inCards: 0, outside: 85000 } },
+    });
+    const row = s.expenses.find((r) => r.line.id === "Servicios")!;
+    expect(row.amount).toBe(85000);
+    expect(row.envelope).toEqual({ budget: 0, spent: 85000, remaining: -85000 });
+    expect(s.available).toBe(2000000 - 600000 - 85000);
+  });
+});
+
+describe("computeCategorySpend", () => {
+  // La ventana de períodos de las tarjetas va desde hoy.
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 2, 15, 12));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  // Cierra el 23, vence el 5 del mes siguiente.
+  const card = {
+    id: "visa",
+    name: "Visa",
+    bank: "B",
+    last_four: "1",
+    type: "visa",
+    color: null,
+    close_date: "2026-01-23",
+    due_date: "2026-01-05",
+    date_overrides: null,
+  } as unknown as Card;
+  const expense = (p: Partial<Expense>) =>
+    ({
+      id: "e",
+      card_id: "visa",
+      category_id: "cat-comida",
+      installments: 1,
+      installment_amount: 10000,
+      installment_amounts: null,
+      recurring: false,
+      expense_date: "2026-03-10",
+      currency: "ARS",
+      exchange_rate: null,
+      excluded_installments: [],
+      next_period: null,
+      ...p,
+    }) as unknown as Expense;
+  const bill = (p: Partial<Bill>) =>
+    ({
+      id: "b",
+      user_id: "u",
+      name: "Luz",
+      amount: 30000,
+      currency: "ARS",
+      due_day: 10,
+      month: "2026-01",
+      recurring: true,
+      end_month: null,
+      card_id: null,
+      category_id: "cat-serv",
+      created_at: "",
+      ...p,
+    }) as Bill;
+
+  it("los consumos de tarjeta cuentan en el mes en que vence el resumen", () => {
+    const out = computeCategorySpend({
+      categoryIds: ["cat-comida"],
+      cards: [card],
+      expenses: [expense({}), expense({ id: "otra", category_id: "cat-otra" })],
+      bills: [],
+      payments: [],
+      months: [],
+    });
+    // Compra 10/03 → cierra 23/03 → vence 05/04.
+    expect(out["2026-04"]["cat-comida"]).toEqual({ inCards: 10000, outside: 0 });
+    expect(out["2026-03"]?.["cat-comida"]).toBeUndefined();
+  });
+
+  it("servicios: en efectivo en su mes, con tarjeta cuando vence el resumen", () => {
+    const out = computeCategorySpend({
+      categoryIds: ["cat-serv"],
+      cards: [card],
+      expenses: [],
+      bills: [bill({}), bill({ id: "gas", name: "Gas", amount: 20000, card_id: "visa" })],
+      payments: [{ bill_id: "b", month: "2026-02", paid_date: "2026-02-09", amount: 32000 }],
+      months: ["2026-03", "2026-04"],
+    });
+    // Luz en efectivo: toma lo último pagado (32.000).
+    expect(out["2026-03"]["cat-serv"].outside).toBe(32000 + 0);
+    // Gas con tarjeta: vence 10/03 → resumen que vence 05/04 (más la luz de abril).
+    expect(out["2026-04"]["cat-serv"].outside).toBe(32000 + 20000);
   });
 });

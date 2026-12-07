@@ -32,7 +32,8 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetLine } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { BudgetLine, BudgetLineKind } from "@/lib/supabase/database.types";
+import { CategoryPicker } from "@/components/expenses/category-picker";
+import type { BudgetLine, BudgetLineKind, Category } from "@/lib/supabase/database.types";
 
 const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
   { value: "income", title: "Ingresos", help: "Suman al disponible del mes" },
@@ -47,7 +48,17 @@ const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
 type Editing = { line: BudgetLine | null; kind: BudgetLineKind } | null;
 
 /** Los cambios se ven al instante (optimista); el refresh sincroniza atrás. */
-export function BudgetLinesEditor({ lines: serverLines }: { lines: BudgetLine[] }) {
+export function BudgetLinesEditor({
+  lines: serverLines,
+  categories,
+  canPickCategory,
+}: {
+  lines: BudgetLine[];
+  categories: Category[];
+  /** false si falta la migración 0023 (categorías en el presupuesto). */
+  canPickCategory: boolean;
+}) {
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
   const [lines, mutate] = useOptimisticPatches<BudgetLine[], BudgetLinesPatch>(
     serverLines,
     applyBudgetLinesPatches
@@ -114,6 +125,9 @@ export function BudgetLinesEditor({ lines: serverLines }: { lines: BudgetLine[] 
                     <span className="block truncate text-[12px] text-muted-foreground">
                       Fijo: {formatCurrency(Number(line.default_amount), line.currency)}
                       {line.is_investment ? " · Inversión" : ""}
+                      {line.category_id && categoryById.has(line.category_id)
+                        ? ` · ${categoryById.get(line.category_id)!.emoji} ${categoryById.get(line.category_id)!.name}`
+                        : ""}
                     </span>
                   </button>
                   <IconBtn label="Subir" disabled={pending || i === 0} onClick={() => move(k.value, i, -1)}>
@@ -144,6 +158,8 @@ export function BudgetLinesEditor({ lines: serverLines }: { lines: BudgetLine[] 
       <LineSheet
         key={editing ? (editing.line?.id ?? `new-${editing.kind}`) : "none"}
         editing={editing}
+        categories={categories}
+        canPickCategory={canPickCategory}
         onSave={save}
         onDelete={remove}
         onClose={() => setEditing(null)}
@@ -178,11 +194,15 @@ function IconBtn({
 
 function LineSheet({
   editing,
+  categories,
+  canPickCategory,
   onSave,
   onDelete,
   onClose,
 }: {
   editing: Editing;
+  categories: Category[];
+  canPickCategory: boolean;
   onSave: (line: BudgetLine | null, input: BudgetLineInput) => void;
   onDelete: (line: BudgetLine) => void;
   onClose: () => void;
@@ -195,6 +215,8 @@ function LineSheet({
     currency: line?.currency ?? "ARS",
     default_amount: line ? Number(line.default_amount) : 0,
     is_investment: line?.is_investment ?? false,
+    // Sin la migración 0023 no se manda (la columna no existe).
+    category_id: canPickCategory ? (line?.category_id ?? null) : undefined,
   });
   const set = (patch: Partial<BudgetLineInput>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -280,6 +302,21 @@ function LineSheet({
                 prefix={form.currency === "USD" ? "u$s" : "$"}
               />
             </div>
+
+            {canPickCategory && form.kind === "expense" && form.currency === "ARS" && (
+              <div className="space-y-1.5">
+                <Label>Categoría (opcional)</Label>
+                <p className="text-[12px] text-muted-foreground">
+                  Lo que gastes en esa categoría (consumos de tarjeta, en el mes en que vence el
+                  resumen, y servicios) le va restando al monto. Ej: Comida, $600.000.
+                </p>
+                <CategoryPicker
+                  categories={categories}
+                  value={form.category_id ?? null}
+                  onChange={(id) => set({ category_id: id })}
+                />
+              </div>
+            )}
 
             {form.kind === "allocation" && (
               <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">

@@ -9,6 +9,7 @@ import { addCardBillsToDues, cardBillCharges, type BillPaymentRow } from "@/lib/
 import type {
   Bill,
   Card,
+  Category,
   Expense,
   Loan,
   LoanInstallment,
@@ -56,6 +57,8 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     { data: installments },
     { data: paidPeriods },
     { error: cardColumnError },
+    { data: categories },
+    { error: categoryColumnError },
   ] = await Promise.all([
     supabase.from("bills").select("*").eq("user_id", userId).order("due_day").order("name"),
     supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
@@ -66,6 +69,14 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     supabase.from("card_period_payments").select("card_id, period_key").eq("user_id", userId).eq("paid", true),
     // ¿Está la migración 0022 (servicios con tarjeta)?
     supabase.from("bills").select("card_id").limit(1),
+    supabase
+      .from("categories")
+      .select("*")
+      .or(`user_id.eq.${userId},user_id.is.null`)
+      .order("is_preset", { ascending: false })
+      .order("name"),
+    // ¿Está la migración 0023 (categorías)?
+    supabase.from("bills").select("category_id").limit(1),
   ]);
 
   const now = nowInArgentina();
@@ -120,6 +131,8 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
         dues={dues}
         cards={allCards.map((c) => ({ id: c.id, name: c.bank || c.name, lastFour: c.last_four }))}
         canPickCard={!billsError && !cardColumnError}
+        categories={(categories ?? []) as Category[]}
+        canPickCategory={!billsError && !categoryColumnError}
         today={today}
         currentMonth={currentMonth}
         initialMonth={initialMonth}

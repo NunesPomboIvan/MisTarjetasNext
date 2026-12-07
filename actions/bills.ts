@@ -25,6 +25,8 @@ export interface BillInput {
    * (sin la migración 0022 la columna no existe).
    */
   cardId?: string | null;
+  /** Categoría (ej. Servicios, Expensas). undefined = no se toca (migración 0023). */
+  categoryId?: string | null;
 }
 
 async function getUserClient() {
@@ -39,6 +41,7 @@ function done(error: { message: string } | null): BillResult {
   if (error) return { success: false, error: error.message };
   revalidatePath("/vencimientos", "layout");
   revalidatePath("/more");
+  revalidatePath("/presupuesto", "layout");
   return { success: true };
 }
 
@@ -66,6 +69,7 @@ function row(input: BillInput) {
     month: input.month,
     end_month: input.recurring ? input.endMonth : null,
     ...(input.cardId !== undefined ? { card_id: input.cardId } : {}),
+    ...(input.categoryId !== undefined ? { category_id: input.categoryId } : {}),
   };
 }
 

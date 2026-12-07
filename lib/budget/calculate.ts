@@ -21,6 +21,12 @@ export interface BudgetRow {
   custom: boolean;
   /** Sólo destinos: porcentaje del disponible. */
   pct?: number;
+  /**
+   * Renglón conectado a una categoría: lo presupuestado, lo gastado y lo que
+   * queda. `amount` es lo que resta del disponible: lo que queda por gastar
+   * más los servicios (los consumos de tarjeta ya están en Tarjetas).
+   */
+  envelope?: { budget: number; spent: number; remaining: number };
 }
 
 export interface BudgetSummary {
@@ -52,6 +58,8 @@ interface BudgetParams {
   cardsLoans: number;
   /** ARS por 1 USD. null = sin TC (los USD cuentan 0). */
   rate: number | null;
+  /** Gastado del mes por categoría (renglones conectados a una). */
+  categorySpend?: Record<string, { inCards: number; outside: number }>;
 }
 
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
@@ -67,14 +75,30 @@ export function computeBudget({
   debts = [],
   cardsLoans,
   rate,
+  categorySpend = {},
 }: BudgetParams): BudgetSummary {
   const rows = [...lines]
     .filter((l) => !l.archived)
     .sort((a, b) => a.sort_order - b.sort_order)
     .map((line): BudgetRow => {
       const custom = monthValues.has(line.id);
-      const amount = custom ? monthValues.get(line.id)! : Number(line.default_amount);
-      return { line, amount, ars: toArsAmount(amount, line.currency, rate), custom };
+      const planned = custom ? monthValues.get(line.id)! : Number(line.default_amount);
+      // Gasto en pesos conectado a una categoría: lo gastado le va restando.
+      if (line.category_id && line.kind === "expense" && line.currency === "ARS") {
+        const spend = categorySpend[line.category_id] ?? { inCards: 0, outside: 0 };
+        const spent = spend.inCards + spend.outside;
+        // Lo que falta gastar + los servicios (no se restan en otro lado). Lo
+        // de tarjeta ya está en "Tarjetas y préstamos": no se cuenta dos veces.
+        const amount = Math.max(planned - spent, 0) + spend.outside;
+        return {
+          line,
+          amount,
+          ars: amount,
+          custom,
+          envelope: { budget: planned, spent, remaining: planned - spent },
+        };
+      }
+      return { line, amount: planned, ars: toArsAmount(planned, line.currency, rate), custom };
     });
 
   const incomes = rows.filter((r) => r.line.kind === "income");

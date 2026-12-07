@@ -95,7 +95,9 @@ const nextSortOrder = (lines: BudgetLine[]) =>
 
 function tempLine(
   id: string,
-  input: Pick<BudgetLine, "name" | "kind" | "currency" | "default_amount" | "is_investment">,
+  input: Pick<BudgetLine, "name" | "kind" | "currency" | "default_amount" | "is_investment"> & {
+    category_id?: string | null;
+  },
   lines: BudgetLine[]
 ): BudgetLine {
   return {
@@ -108,6 +110,8 @@ function tempLine(
     is_investment: input.kind === "allocation" && input.is_investment,
     sort_order: nextSortOrder(lines),
     archived: false,
+    category_id:
+      input.kind === "expense" && input.currency === "ARS" ? (input.category_id ?? null) : null,
     created_at: new Date().toISOString(),
   };
 }
@@ -277,6 +281,14 @@ export function applyBudgetLinesPatch(lines: BudgetLine[], patch: BudgetLinesPat
               currency: patch.input.currency,
               default_amount: patch.input.default_amount,
               is_investment: patch.input.kind === "allocation" && patch.input.is_investment,
+              ...(patch.input.category_id !== undefined
+                ? {
+                    category_id:
+                      patch.input.kind === "expense" && patch.input.currency === "ARS"
+                        ? patch.input.category_id
+                        : null,
+                  }
+                : {}),
             }
           : l
       );

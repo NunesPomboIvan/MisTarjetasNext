@@ -11,7 +11,10 @@ import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
+import { computeCategorySpend } from "@/lib/budget/categories";
+import type { BillPaymentRow } from "@/lib/bills";
 import type {
+  Bill,
   BudgetLine,
   Card,
   Credit,
@@ -80,6 +83,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: expenses },
     { data: loans },
     { data: installments },
+    { data: bills },
+    { data: billPayments },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
@@ -94,6 +99,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     supabase.from("expenses").select("*").eq("user_id", userId),
     loansQuery,
     supabase.from("loan_installments").select("*").eq("user_id", userId),
+    // Servicios de Vencimientos (para los renglones conectados a categorías).
+    supabase.from("bills").select("*").eq("user_id", userId),
+    supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
   ]);
 
   const header = (
@@ -166,6 +174,17 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       detail: budgetCreditDetail(o.credit),
     }));
 
+  // Lo gastado por categoría y mes, para los renglones conectados a una
+  // (sin la migración 0023 no hay ninguno y no se calcula nada).
+  const categorySpendByMonth = computeCategorySpend({
+    categoryIds: [...new Set(allLines.map((l) => l.category_id).filter((id): id is string => !!id))],
+    cards: (cards ?? []) as Card[],
+    expenses: (expenses ?? []) as Expense[],
+    bills: (bills ?? []) as Bill[],
+    payments: (billPayments ?? []) as BillPaymentRow[],
+    months: Array.from({ length: 73 }, (_, i) => shiftMonthKey(today, i - 36)),
+  });
+
   const rateByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
     if (r.exchange_rate != null) rateByMonth[r.month] = Number(r.exchange_rate);
@@ -180,6 +199,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         values={(values ?? []).map((v) => ({ ...v, amount: Number(v.amount) }))}
         credits={budgetCredits}
         cardsLoansByMonth={cardsLoansByMonth}
+        categorySpendByMonth={categorySpendByMonth}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
       />

@@ -45,6 +45,19 @@ export interface BudgetLineInput {
   currency: Currency;
   default_amount: number;
   is_investment: boolean;
+  /**
+   * Categoría conectada (sólo gastos en pesos): lo gastado le resta.
+   * undefined = no se toca (sin la migración 0023 la columna no existe).
+   */
+  category_id?: string | null;
+}
+
+/** La categoría sólo aplica a gastos en pesos. */
+function lineCategory(input: BudgetLineInput) {
+  if (input.category_id === undefined) return {};
+  return {
+    category_id: input.kind === "expense" && input.currency === "ARS" ? input.category_id : null,
+  };
 }
 
 // Compartida con el cliente (cambios optimistas).
@@ -72,6 +85,7 @@ export async function createBudgetLine(input: BudgetLineInput): Promise<BudgetRe
     currency: input.currency,
     default_amount: input.default_amount,
     is_investment: input.kind === "allocation" && input.is_investment,
+    ...lineCategory(input),
     sort_order: (last?.sort_order ?? -1) + 1,
   });
   return done(error);
@@ -91,6 +105,7 @@ export async function updateBudgetLine(id: string, input: BudgetLineInput): Prom
       currency: input.currency,
       default_amount: input.default_amount,
       is_investment: input.kind === "allocation" && input.is_investment,
+      ...lineCategory(input),
     })
     .eq("id", id)
     .eq("user_id", userId);

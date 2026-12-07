@@ -45,7 +45,8 @@ import { shiftMonthKey } from "@/lib/vencimientos";
 import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import type { Bill, Currency } from "@/lib/supabase/database.types";
+import { CategoryPicker } from "@/components/expenses/category-picker";
+import type { Bill, Category, Currency } from "@/lib/supabase/database.types";
 
 export interface MonthDues {
   cards: PeriodDetailCard[];
@@ -61,6 +62,9 @@ interface BillsViewProps {
   cards: BillCard[];
   /** false si falta la migración 0022 (servicios con tarjeta). */
   canPickCard: boolean;
+  categories: Category[];
+  /** false si falta la migración 0023 (categorías). */
+  canPickCategory: boolean;
   /** Hoy, "YYYY-MM-DD". */
   today: string;
   currentMonth: string;
@@ -173,6 +177,8 @@ export function BillsView({
   dues,
   cards,
   canPickCard,
+  categories,
+  canPickCategory,
   today,
   currentMonth,
   initialMonth,
@@ -354,6 +360,8 @@ export function BillsView({
         currentMonth={currentMonth}
         cards={cards}
         canPickCard={canPickCard}
+        categories={categories}
+        canPickCategory={canPickCategory}
         onClose={() => setEditing(null)}
       />
     </>
@@ -491,9 +499,13 @@ function BillSheet({
   currentMonth,
   cards,
   canPickCard,
+  categories,
+  canPickCategory,
   onClose,
 }: {
   editing: Editing;
+  categories: Category[];
+  canPickCategory: boolean;
   /** Mes que se está viendo: el primero por defecto al crear. */
   month: string;
   monthLabel: string;
@@ -516,6 +528,7 @@ function BillSheet({
     endMonth: bill?.end_month ?? null,
     // Sin la migración 0022 no se manda (la columna no existe).
     cardId: canPickCard ? (bill?.card_id ?? null) : undefined,
+    categoryId: canPickCategory ? (bill?.category_id ?? null) : undefined,
   });
   const occurrence = editing?.occurrence;
   const [monthAmount, setMonthAmount] = useState<number | null>(occurrence?.amount ?? null);
@@ -623,6 +636,20 @@ function BillSheet({
                 size="lg"
               />
             </div>
+
+            {canPickCategory && (
+              <div className="space-y-1.5">
+                <Label>Categoría (opcional)</Label>
+                <p className="text-[12px] text-muted-foreground">
+                  Si un renglón del presupuesto tiene esta categoría, este servicio le suma.
+                </p>
+                <CategoryPicker
+                  categories={categories}
+                  value={form.categoryId ?? null}
+                  onChange={(id) => set({ categoryId: id })}
+                />
+              </div>
+            )}
 
             {canPickCard && (
               <div className="space-y-1.5">

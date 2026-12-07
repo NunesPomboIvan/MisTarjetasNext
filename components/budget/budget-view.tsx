@@ -39,6 +39,7 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetEntry } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
+import type { CategorySpendByMonth } from "@/lib/budget/categories";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
@@ -54,6 +55,8 @@ interface BudgetViewProps {
   credits: BudgetCredit[];
   /** Tarjetas + préstamos que vencen en cada mes. */
   cardsLoansByMonth: Record<string, number>;
+  /** Gastado por categoría en cada mes (renglones conectados a una). */
+  categorySpendByMonth?: CategorySpendByMonth;
   /** TC propio de cada mes que lo tenga. */
   rateByMonth: Record<string, number>;
   globalRate: number | null;
@@ -83,6 +86,7 @@ export function BudgetView({
   values: serverValues,
   credits: serverCredits,
   cardsLoansByMonth,
+  categorySpendByMonth,
   rateByMonth: serverRates,
   globalRate,
 }: BudgetViewProps) {
@@ -164,13 +168,17 @@ export function BudgetView({
     debts: monthDebts,
     cardsLoans: cardsLoansByMonth[month] ?? 0,
     rate,
+    categorySpend: categorySpendByMonth?.[month],
   });
 
   // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
   // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
   const withValues = new Set(values.map((v) => v.line_id));
   const visible = (r: BudgetRow) =>
-    r.custom || Number(r.line.default_amount) !== 0 || !withValues.has(r.line.id);
+    r.custom ||
+    r.envelope != null ||
+    Number(r.line.default_amount) !== 0 ||
+    !withValues.has(r.line.id);
   // Ingresos: sólo los que tienen monto este mes (los vacíos, como el
   // "Ingresos" sugerido, no suman nada; se cargan con "Agregar ingreso").
   const incomes = s.incomes.filter((r) => r.amount !== 0);
@@ -543,9 +551,12 @@ function Row({
   negative,
   strong,
   onClick,
+  footer,
 }: {
   label: string;
   subtitle?: string;
+  /** Debajo del subtítulo (ej. la barra de lo gastado). */
+  footer?: React.ReactNode;
   amount: string;
   pct?: number;
   negative?: boolean;
@@ -566,6 +577,7 @@ function Row({
         {subtitle && (
           <span className="block truncate text-[12px] text-muted-foreground">{subtitle}</span>
         )}
+        {footer}
       </span>
       {pct != null && (
         <span className="flex-shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-primary">
@@ -612,7 +624,15 @@ function LineRow({
   onClick: () => void;
 }) {
   const usd = row.line.currency === "USD";
+  const env = row.envelope;
   const subtitle = [
+    env
+      ? env.budget > 0
+        ? env.remaining >= 0
+          ? `Gastaste ${fmtMoney(env.spent)} de ${fmtMoney(env.budget)}`
+          : `Te pasaste ${fmtMoney(-env.remaining)} de ${fmtMoney(env.budget)}`
+        : `Gastado: ${fmtMoney(env.spent)}`
+      : null,
     usd ? `≈ ${fmtMoney(row.ars)}` : null,
     share != null ? `${Math.round(share)}% de los ingresos` : null,
     row.custom ? "Sólo este mes" : null,
@@ -627,6 +647,19 @@ function LineRow({
       negative={sign === "−" && row.amount !== 0}
       pct={pct}
       onClick={onClick}
+      footer={
+        env && env.budget > 0 ? (
+          <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <span
+              className={cn(
+                "block h-full rounded-full",
+                env.remaining < 0 ? "bg-destructive" : "bg-primary"
+              )}
+              style={{ width: `${Math.min(100, (env.spent / env.budget) * 100)}%` }}
+            />
+          </span>
+        ) : undefined
+      }
     />
   );
 }
@@ -699,7 +732,8 @@ function AmountSheet({
 }) {
   const row = editing?.kind === "line" ? editing.row : null;
   const [value, setValue] = useState<number | undefined>(
-    row ? row.amount : (customRate ?? globalRate ?? undefined)
+    // Renglón con categoría: se edita lo presupuestado, no lo que queda.
+    row ? (row.envelope?.budget ?? row.amount) : (customRate ?? globalRate ?? undefined)
   );
 
   // Se aplica al instante (optimista) y se cierra; si falla, se revierte.
@@ -720,7 +754,9 @@ function AmountSheet({
             {row
               ? row.custom
                 ? `${monthLabel} tiene un monto propio. Fijo: ${fmtMoney(Number(row.line.default_amount), row.line.currency)}`
-                : `Monto de ${monthLabel}`
+                : row.envelope
+                  ? `Lo que tenés para gastar en ${monthLabel}. Lo gastado en la categoría le va restando.`
+                  : `Monto de ${monthLabel}`
               : `ARS por 1 USD para pasar a pesos los montos en dólares de ${monthLabel}`}
           </SheetDescription>
         </SheetHeader>
