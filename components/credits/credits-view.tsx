@@ -153,6 +153,39 @@ function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Pe
   );
 }
 
+interface MonthGroup {
+  /** "YYYY-MM", o "undated" para los sin fecha. */
+  key: string;
+  label: string;
+  /** En pesos (USD × TC). */
+  total: number;
+  items: CreditOccurrence[];
+  overdue: (currentMonth: string) => boolean;
+}
+
+/**
+ * Cobros agrupados por mes, en el orden en que vienen (los sin fecha al
+ * final), con el total de cada mes.
+ */
+function groupByMonth(occurrences: CreditOccurrence[], rate: number | null): MonthGroup[] {
+  const map = new Map<string, MonthGroup>();
+  for (const o of occurrences) {
+    const key = o.undated ? "undated" : o.month;
+    const g = map.get(key) ?? {
+      key,
+      label: o.undated ? "Sin fecha" : capitalize(formatDate(parseLocalDate(`${o.month}-01`), "MMMM yyyy")),
+      total: 0,
+      items: [],
+      overdue: (current: string) => key !== "undated" && key < current,
+    };
+    g.total += occArs(o, rate);
+    g.items.push(o);
+    map.set(key, g);
+  }
+  const groups = [...map.values()];
+  return [...groups.filter((g) => g.key !== "undated"), ...groups.filter((g) => g.key === "undated")];
+}
+
 interface CreditsPeopleViewProps {
   /** Cobros por mes (los mensuales, desplegados también hacia adelante). */
   occurrences: CreditOccurrence[];
@@ -558,16 +591,38 @@ function PersonView({
           {filter === "pending" ? copy.nothingPending : copy.noneDone}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
-          {visible.map((o) => (
-            <CreditRow
-              key={o.key}
-              occ={o}
-              overdue={!o.collected && !o.undated && o.month < currentMonth}
-              onEdit={() => setEditing({ credit: o.credit })}
-            />
-          ))}
-        </div>
+        // Separado por mes, con lo que corresponde a cada uno.
+        groupByMonth(visible, rate).map((g) => (
+          <section key={g.key} className="space-y-2">
+            <div className="flex items-baseline justify-between gap-3 px-1">
+              <h2
+                className={cn(
+                  "text-[11px] font-bold uppercase tracking-[0.16em]",
+                  g.overdue(currentMonth) && filter === "pending"
+                    ? "text-[#FF9F0A]"
+                    : "text-muted-foreground"
+                )}
+              >
+                {g.label}
+                {g.overdue(currentMonth) && filter === "pending" ? " · vencido" : ""}
+              </h2>
+              <span className="text-[13px] font-semibold tabular-nums text-foreground">
+                {formatCurrency(g.total)}
+              </span>
+            </div>
+            <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+              {g.items.map((o) => (
+                <CreditRow
+                  key={o.key}
+                  occ={o}
+                  overdue={!o.collected && !o.undated && o.month < currentMonth}
+                  onEdit={() => setEditing({ credit: o.credit })}
+                  compact
+                />
+              ))}
+            </div>
+          </section>
+        ))
       )}
 
       <CreditSheet
