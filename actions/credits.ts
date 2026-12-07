@@ -72,7 +72,9 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     return done(error);
   }
 
-  const n = input.undated ? 1 : (input.installments ?? 1);
+  // Sin fecha también puede ser en cuotas: cada una queda sin mes y se le
+  // pone la fecha después, cuando se decide pagarla.
+  const n = input.installments ?? 1;
   const groupId = n > 1 ? crypto.randomUUID() : null;
   const rows = Array.from({ length: n }, (_, i) => ({
     user_id: userId,
@@ -80,7 +82,8 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     description: input.description.trim() || null,
     amount: input.amount,
     currency: input.currency,
-    month: shiftMonthKey(input.month, i),
+    // Sin fecha: el mes es sólo el de alta (para ordenar), igual en todas.
+    month: input.undated ? input.month : shiftMonthKey(input.month, i),
     group_id: groupId,
     installment: n > 1 ? i + 1 : null,
     installments: n > 1 ? n : null,

@@ -780,7 +780,8 @@ function CreditSheet({
   const [mode, setMode] = useState<"once" | "installments" | "monthly" | "undated">("once");
   const monthly = credit ? credit.recurring : mode === "monthly";
   // Al editar una deuda única se le puede poner o sacar la fecha.
-  const canToggleDate = kind === "debt" && credit != null && !credit.recurring && !credit.group_id;
+  // También una cuota de una deuda en cuotas sin fecha: se fecha de a una.
+  const canToggleDate = kind === "debt" && credit != null && !credit.recurring;
   const [undatedEdit, setUndatedEdit] = useState(credit?.undated === true);
   const undated = credit ? undatedEdit : mode === "undated";
 
@@ -798,7 +799,12 @@ function CreditSheet({
     });
   }
 
-  const n = mode === "installments" ? (form.installments ?? 2) : 1;
+  const n =
+    mode === "installments"
+      ? (form.installments ?? 2)
+      : mode === "undated"
+        ? (form.installments ?? 1)
+        : 1;
   const payload: CreditInput = {
     ...form,
     installments: n,
@@ -935,6 +941,8 @@ function CreditSheet({
                     onClick={() => {
                       setMode(value);
                       if (value === "installments" && (form.installments ?? 1) < 2) set({ installments: 2 });
+                      // Sin fecha arranca en un solo pago.
+                      if (value === "undated") set({ installments: 1 });
                     }}
                   >
                     {label}
@@ -962,10 +970,27 @@ function CreditSheet({
               </div>
             )}
 
+            {!credit && mode === "undated" && (
+              <div className="space-y-1.5">
+                <Label>Cuotas</Label>
+                <Stepper
+                  value={n === 1 ? "Un pago" : String(n)}
+                  onPrev={() => set({ installments: Math.max(1, n - 1) })}
+                  onNext={() => set({ installments: Math.min(60, n + 1) })}
+                  prevDisabled={n <= 1}
+                  nextDisabled={n >= 60}
+                  prevLabel="Menos cuotas"
+                  nextLabel="Más cuotas"
+                  numeric
+                />
+              </div>
+            )}
+
             {undated && (
               <p className="text-[12px] text-muted-foreground">
-                No cae en ningún mes ni en el presupuesto: queda en “Sin fecha de pago” hasta que la
-                marques como pagada o le pongas una fecha.
+                {!credit && n > 1
+                  ? "Ninguna cuota cae en un mes ni en el presupuesto: quedan en “Sin fecha de pago”. Tocá una cuota para ponerle el mes en que la vas a pagar."
+                  : "No cae en ningún mes ni en el presupuesto: queda en “Sin fecha de pago” hasta que la marques como pagada o le pongas una fecha."}
               </p>
             )}
 
