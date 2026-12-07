@@ -352,6 +352,8 @@ export interface PeriodDetailCard {
   periodKey: string;
   /** Offset (meses) del período respecto al período actual de la tarjeta. */
   offset: number;
+  /** Servicios pagados con la tarjeta que suman a este resumen (Vencimientos). */
+  services?: string[];
 }
 
 export interface PeriodDetailLoan {

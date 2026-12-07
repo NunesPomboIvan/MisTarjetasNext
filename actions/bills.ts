@@ -20,6 +20,11 @@ export interface BillInput {
   recurring: boolean;
   /** Último mes de un mensual (null = sin fin). */
   endMonth: string | null;
+  /**
+   * Tarjeta con la que se paga (null = efectivo). undefined = no se toca
+   * (sin la migración 0022 la columna no existe).
+   */
+  cardId?: string | null;
 }
 
 async function getUserClient() {
@@ -33,6 +38,7 @@ async function getUserClient() {
 function done(error: { message: string } | null): BillResult {
   if (error) return { success: false, error: error.message };
   revalidatePath("/vencimientos", "layout");
+  revalidatePath("/more");
   return { success: true };
 }
 
@@ -59,6 +65,7 @@ function row(input: BillInput) {
     due_day: input.dueDay,
     month: input.month,
     end_month: input.recurring ? input.endMonth : null,
+    ...(input.cardId !== undefined ? { card_id: input.cardId } : {}),
   };
 }
 
@@ -89,20 +96,39 @@ export async function deleteBill(id: string): Promise<BillResult> {
   return done(error);
 }
 
-/** Marca (o desmarca) como pagado el vencimiento de un mes. */
-export async function setBillPaid(billId: string, month: string, paid: boolean): Promise<BillResult> {
+/**
+ * Marca (o desmarca) como pagado el vencimiento de un mes. `amount` = lo que
+ * se pagó (el monto que se veía ese mes): pasa a ser "el último pagado".
+ * Al desmarcar queda el monto del mes (sin fecha de pago).
+ */
+export async function setBillPaid(
+  billId: string,
+  month: string,
+  paid: boolean,
+  amount?: number | null
+): Promise<BillResult> {
   if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
+  if (amount != null && !(amount >= 0)) return { success: false, error: "Monto inválido" };
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
   if (!paid) {
     const { error } = await supabase
       .from("bill_payments")
-      .delete()
+      .update({ paid_date: null })
       .eq("bill_id", billId)
       .eq("month", month)
       .eq("user_id", userId);
-    return done(error);
+    if (error) return done(error);
+    // Sin monto propio no queda nada que guardar.
+    const { error: delError } = await supabase
+      .from("bill_payments")
+      .delete()
+      .eq("bill_id", billId)
+      .eq("month", month)
+      .eq("user_id", userId)
+      .is("amount", null);
+    return done(delError);
   }
 
   const { error } = await supabase.from("bill_payments").upsert(
@@ -111,8 +137,48 @@ export async function setBillPaid(billId: string, month: string, paid: boolean):
       bill_id: billId,
       month,
       paid_date: formatDate(nowInArgentina(), "yyyy-MM-dd"),
+      ...(amount != null ? { amount } : {}),
     },
     { onConflict: "bill_id,month" }
   );
+  return done(error);
+}
+
+/**
+ * Monto de un servicio sólo para un mes (ej. expensas de este mes). null =
+ * vuelve a tomar el último pagado. No cambia si está pagado o no.
+ */
+export async function setBillAmount(
+  billId: string,
+  month: string,
+  amount: number | null
+): Promise<BillResult> {
+  if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
+  if (amount != null && !(amount >= 0)) return { success: false, error: "Monto inválido" };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  if (amount == null) {
+    // Sin pagar: se borra la fila; pagado: se le saca el monto.
+    const { error } = await supabase
+      .from("bill_payments")
+      .delete()
+      .eq("bill_id", billId)
+      .eq("month", month)
+      .eq("user_id", userId)
+      .is("paid_date", null);
+    if (error) return done(error);
+    const { error: updError } = await supabase
+      .from("bill_payments")
+      .update({ amount: null })
+      .eq("bill_id", billId)
+      .eq("month", month)
+      .eq("user_id", userId);
+    return done(updError);
+  }
+
+  const { error } = await supabase
+    .from("bill_payments")
+    .upsert({ user_id: userId, bill_id: billId, month, amount }, { onConflict: "bill_id,month" });
   return done(error);
 }

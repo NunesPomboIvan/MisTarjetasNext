@@ -5,9 +5,9 @@ import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
 import { BillsView, type MonthDues } from "@/components/bills/bills-view";
+import { addCardBillsToDues, cardBillCharges, type BillPaymentRow } from "@/lib/bills";
 import type {
   Bill,
-  BillPayment,
   Card,
   Expense,
   Loan,
@@ -55,14 +55,17 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     { data: loans },
     { data: installments },
     { data: paidPeriods },
+    { error: cardColumnError },
   ] = await Promise.all([
     supabase.from("bills").select("*").eq("user_id", userId).order("due_day").order("name"),
-    supabase.from("bill_payments").select("bill_id, month, paid_date").eq("user_id", userId),
+    supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
     cardsQuery,
     supabase.from("expenses").select("*").eq("user_id", userId),
     loansQuery,
     supabase.from("loan_installments").select("*").eq("user_id", userId),
     supabase.from("card_period_payments").select("card_id, period_key").eq("user_id", userId).eq("paid", true),
+    // ¿Está la migración 0022 (servicios con tarjeta)?
+    supabase.from("bills").select("card_id").limit(1),
   ]);
 
   const now = nowInArgentina();
@@ -86,6 +89,20 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     monthKeys
   );
 
+  // Servicios con tarjeta: suman al resumen que los cobra (el mes siguiente).
+  const allBills = (bills ?? []) as Bill[];
+  const payments = (billPayments ?? []) as BillPaymentRow[];
+  const allCards = (cards ?? []) as Card[];
+  const today = formatDate(now, "yyyy-MM-dd");
+  addCardBillsToDues(
+    dues,
+    // Un mes antes de la ventana: lo de ese mes vence en el primero.
+    cardBillCharges(allBills, payments, allCards, [shiftMonthKey(monthKeys[0], -1), ...monthKeys]),
+    allCards,
+    paidCardPeriods,
+    today
+  );
+
   const initialMonth = isMonthKey(m) ? m : currentMonth;
 
   return (
@@ -98,10 +115,12 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
         </p>
       )}
       <BillsView
-        bills={(bills ?? []) as Bill[]}
-        payments={(billPayments ?? []) as Pick<BillPayment, "bill_id" | "month" | "paid_date">[]}
+        bills={allBills}
+        payments={payments}
         dues={dues}
-        today={formatDate(now, "yyyy-MM-dd")}
+        cards={allCards.map((c) => ({ id: c.id, name: c.bank || c.name, lastFour: c.last_four }))}
+        canPickCard={!billsError && !cardColumnError}
+        today={today}
         currentMonth={currentMonth}
         initialMonth={initialMonth}
         minMonth={shiftMonthKey(currentMonth, -PAST)}

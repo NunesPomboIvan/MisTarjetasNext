@@ -16,7 +16,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { differenceInCalendarDays } from "date-fns";
-import { createBill, deleteBill, setBillPaid, updateBill, type BillInput } from "@/actions/bills";
+import {
+  createBill,
+  deleteBill,
+  setBillAmount,
+  setBillPaid,
+  updateBill,
+  type BillInput,
+} from "@/actions/bills";
 import { toggleCardPeriodPaid } from "@/actions/cards";
 import { toggleInstallmentPaid } from "@/actions/loans";
 import { AmountInput } from "@/components/expenses/amount-input";
@@ -33,12 +40,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { billsForMonth } from "@/lib/bills";
+import { billsForMonth, type BillOccurrence, type BillPaymentRow } from "@/lib/bills";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import type { Bill, BillPayment, Currency } from "@/lib/supabase/database.types";
+import type { Bill, Currency } from "@/lib/supabase/database.types";
 
 export interface MonthDues {
   cards: PeriodDetailCard[];
@@ -47,9 +54,13 @@ export interface MonthDues {
 
 interface BillsViewProps {
   bills: Bill[];
-  payments: Pick<BillPayment, "bill_id" | "month" | "paid_date">[];
+  payments: BillPaymentRow[];
   /** Tarjetas y cuotas de préstamos de cada mes de la ventana. */
   dues: Record<string, MonthDues>;
+  /** Tarjetas para elegir con cuál se paga un servicio. */
+  cards: BillCard[];
+  /** false si falta la migración 0022 (servicios con tarjeta). */
+  canPickCard: boolean;
   /** Hoy, "YYYY-MM-DD". */
   today: string;
   currentMonth: string;
@@ -58,6 +69,12 @@ interface BillsViewProps {
   maxMonth: string;
   /** false si falta la migración de servicios. */
   canAdd: boolean;
+}
+
+export interface BillCard {
+  id: string;
+  name: string;
+  lastFour: string;
 }
 
 /** Un vencimiento del mes, venga de un servicio, una tarjeta o un préstamo. */
@@ -75,10 +92,20 @@ interface DueItem {
   /** Tarjetas y préstamos: su pantalla. */
   href?: string;
   bill?: Bill;
-  toggle: (paid: boolean) => Promise<{ success: boolean; error?: string }>;
+  /** Servicios: el del mes que se ve (monto y de dónde sale). */
+  occurrence?: BillOccurrence;
+  /** Sin toggle: se paga solo (servicio con tarjeta). */
+  toggle?: (paid: boolean) => Promise<{ success: boolean; error?: string }>;
 }
 
-type Editing = { bill: Bill | null } | null;
+type Editing = { bill: Bill | null; occurrence?: BillOccurrence } | null;
+
+/** De dónde sale el monto de un servicio en el mes. */
+function amountNote(o: BillOccurrence): string | null {
+  if (o.amountSource === "last" && o.amountFromMonth) return `Como en ${monthName(o.amountFromMonth)}`;
+  if (o.amountSource === "estimate") return "Estimado";
+  return null;
+}
 
 /**
  * Cuotas de préstamos del mes: las del mismo prestamista que vencen el mismo
@@ -144,6 +171,8 @@ export function BillsView({
   bills,
   payments,
   dues,
+  cards,
+  canPickCard,
   today,
   currentMonth,
   initialMonth,
@@ -155,6 +184,10 @@ export function BillsView({
   const [editing, setEditing] = useState<Editing>(null);
   const monthLabel = capitalize(formatDate(parseLocalDate(`${month}-01`), "MMMM yyyy"));
 
+  function edit(i: DueItem) {
+    if (i.bill) setEditing({ bill: i.bill, occurrence: i.occurrence });
+  }
+
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
     setMonth(next);
@@ -162,28 +195,50 @@ export function BillsView({
   }
 
   const monthDues = dues[month] ?? { cards: [], loans: [] };
+  const cardById = new Map(cards.map((c) => [c.id, c]));
+  const monthBills = billsForMonth(bills, payments, month);
+  const billItem = (o: BillOccurrence): DueItem => ({
+    key: `bill:${o.bill.id}`,
+    kind: "bill",
+    name: o.bill.name,
+    detail: [o.bill.recurring ? null : "Una vez", amountNote(o)].filter(Boolean).join(" · ") || null,
+    dueDateKey: o.dueDateKey,
+    amount: o.amount,
+    currency: o.bill.currency,
+    paid: o.paid,
+    paidDate: o.paidDate,
+    bill: o.bill,
+    occurrence: o,
+    // Lo que se paga queda como "el último pagado" para los meses siguientes.
+    toggle: (paid) => setBillPaid(o.bill.id, month, paid, o.amount),
+  });
+  // Con tarjeta: no se pagan aparte, van al resumen (que vence el mes siguiente).
+  const viaCard = monthBills
+    .filter((o) => o.bill.card_id && cardById.has(o.bill.card_id))
+    .map((o): DueItem => {
+      const card = cardById.get(o.bill.card_id!)!;
+      return {
+        ...billItem(o),
+        detail: [`Con ${card.name} · va al resumen`, amountNote(o)].filter(Boolean).join(" · "),
+        accent: "#8E8E93",
+        paid: false,
+        paidDate: null,
+        toggle: undefined,
+      };
+    });
   const items: DueItem[] = [
-    ...billsForMonth(bills, payments, month).map(
-      (o): DueItem => ({
-        key: `bill:${o.bill.id}`,
-        kind: "bill",
-        name: o.bill.name,
-        detail: o.bill.recurring ? null : "Una vez",
-        dueDateKey: o.dueDateKey,
-        amount: o.bill.amount != null ? Number(o.bill.amount) : null,
-        currency: o.bill.currency,
-        paid: o.paid,
-        paidDate: o.paidDate,
-        bill: o.bill,
-        toggle: (paid) => setBillPaid(o.bill.id, month, paid),
-      })
-    ),
+    ...monthBills.filter((o) => !(o.bill.card_id && cardById.has(o.bill.card_id))).map(billItem),
     ...monthDues.cards.map(
       (c): DueItem => ({
         key: `card:${c.cardId}:${c.periodKey}`,
         kind: "card",
         name: c.name,
-        detail: c.lastFour ? `Tarjeta ···· ${c.lastFour}` : "Tarjeta",
+        detail: [
+          c.lastFour ? `Tarjeta ···· ${c.lastFour}` : "Tarjeta",
+          c.services?.length ? `incluye ${c.services.join(", ")}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
         dueDateKey: c.dueDateKey,
         amount: c.amount,
         currency: "ARS",
@@ -261,7 +316,7 @@ export function BillsView({
         )}
       </section>
 
-      {items.length === 0 ? (
+      {items.length === 0 && viaCard.length === 0 ? (
         <p className="py-4 text-center text-[13px] text-muted-foreground">
           No hay vencimientos en {monthLabel}
         </p>
@@ -270,14 +325,21 @@ export function BillsView({
           {pending.length > 0 && (
             <DueSection title="Por pagar">
               {pending.map((i) => (
-                <DueRow key={i.key} item={i} today={today} onEdit={() => i.bill && setEditing({ bill: i.bill })} />
+                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
               ))}
             </DueSection>
           )}
           {paid.length > 0 && (
             <DueSection title="Pagados">
               {paid.map((i) => (
-                <DueRow key={i.key} item={i} today={today} onEdit={() => i.bill && setEditing({ bill: i.bill })} />
+                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
+              ))}
+            </DueSection>
+          )}
+          {viaCard.length > 0 && (
+            <DueSection title="Con tarjeta">
+              {viaCard.map((i) => (
+                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
               ))}
             </DueSection>
           )}
@@ -288,7 +350,10 @@ export function BillsView({
         key={editing ? (editing.bill?.id ?? `new-${month}`) : "none"}
         editing={editing}
         month={month}
+        monthLabel={monthLabel}
         currentMonth={currentMonth}
+        cards={cards}
+        canPickCard={canPickCard}
         onClose={() => setEditing(null)}
       />
     </>
@@ -323,8 +388,10 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
   const [pending, startTransition] = useTransition();
 
   function toggle() {
+    if (!item.toggle) return;
+    const run = item.toggle;
     startTransition(async () => {
-      const r = await item.toggle(!item.paid);
+      const r = await run(!item.paid);
       if (!r.success) toast.error(r.error ?? "No se pudo guardar");
       else router.refresh();
     });
@@ -335,7 +402,9 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
     ? item.paidDate
       ? `Pagado el ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
       : `Vencía el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`
-    : due.text;
+    : item.toggle
+      ? due.text
+      : `Vence el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`;
   const Icon = item.kind === "card" ? CreditCard : item.kind === "loan" ? Banknote : Receipt;
 
   const body = (
@@ -375,6 +444,7 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
 
   return (
     <div className="flex items-center gap-3 pl-3 pr-4">
+      {item.toggle ? (
       <button
         type="button"
         onClick={toggle}
@@ -393,6 +463,14 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
           <Check className="h-3.5 w-3.5" strokeWidth={3} />
         )}
       </button>
+      ) : (
+        <span
+          aria-label="Se paga con la tarjeta"
+          className="flex h-7 w-7 flex-shrink-0 items-center justify-center text-muted-foreground"
+        >
+          <CreditCard className="h-4 w-4" />
+        </span>
+      )}
       {item.href ? (
         <Link href={item.href} className="flex min-w-0 flex-1 items-center gap-3 py-3">
           {body}
@@ -409,13 +487,19 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
 function BillSheet({
   editing,
   month,
+  monthLabel,
   currentMonth,
+  cards,
+  canPickCard,
   onClose,
 }: {
   editing: Editing;
   /** Mes que se está viendo: el primero por defecto al crear. */
   month: string;
+  monthLabel: string;
   currentMonth: string;
+  cards: BillCard[];
+  canPickCard: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -430,7 +514,11 @@ function BillSheet({
     month: bill?.month ?? month,
     recurring: bill?.recurring ?? true,
     endMonth: bill?.end_month ?? null,
+    // Sin la migración 0022 no se manda (la columna no existe).
+    cardId: canPickCard ? (bill?.card_id ?? null) : undefined,
   });
+  const occurrence = editing?.occurrence;
+  const [monthAmount, setMonthAmount] = useState<number | null>(occurrence?.amount ?? null);
   const set = (patch: Partial<BillInput>) => setForm((f) => ({ ...f, ...patch }));
 
   function run(action: () => Promise<{ success: boolean; error?: string }>) {
@@ -459,6 +547,42 @@ function BillSheet({
           </SheetHeader>
 
           <div className="space-y-4 px-4 pb-4">
+            {bill && occurrence && (
+              <div className="space-y-2 rounded-[16px] border border-border p-3">
+                <Label>Monto de {monthLabel}</Label>
+                <AmountInput
+                  value={monthAmount}
+                  onChange={(v) => setMonthAmount(v ?? null)}
+                  prefix={bill.currency === "USD" ? "u$s" : "$"}
+                  size="lg"
+                />
+                <p className="text-[12px] text-muted-foreground">
+                  {occurrence.amountSource === "month"
+                    ? `Cargado para ${monthLabel}.`
+                    : occurrence.amountSource === "last"
+                      ? `Toma lo último que pagaste (${monthName(occurrence.amountFromMonth!)}). Cambialo si este mes es distinto.`
+                      : "Todavía no pagaste ninguno: usa el estimado. Al marcarlo pagado, ese monto queda para los meses siguientes."}
+                </p>
+                <Button
+                  className="btn-glass-primary h-10 w-full"
+                  disabled={pending || monthAmount == null}
+                  onClick={() => run(() => setBillAmount(bill.id, month, monthAmount))}
+                >
+                  Guardar monto de {monthLabel}
+                </Button>
+                {occurrence.amountSource === "month" && !occurrence.paid && (
+                  <Button
+                    variant="ghost"
+                    className="h-9 w-full text-muted-foreground"
+                    disabled={pending}
+                    onClick={() => run(() => setBillAmount(bill.id, month, null))}
+                  >
+                    Volver a lo último pagado
+                  </Button>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <Label htmlFor="bill-name">¿Qué tenés que pagar?</Label>
               <Input
@@ -491,7 +615,7 @@ function BillSheet({
             </div>
 
             <div className="space-y-1.5">
-              <Label>Monto aproximado (opcional)</Label>
+              <Label>{bill ? "Monto estimado (si todavía no pagaste ninguno)" : "Monto aproximado (opcional)"}</Label>
               <AmountInput
                 value={form.amount}
                 onChange={(v) => set({ amount: v ?? null })}
@@ -499,6 +623,37 @@ function BillSheet({
                 size="lg"
               />
             </div>
+
+            {canPickCard && (
+              <div className="space-y-1.5">
+                <Label>¿Cómo lo pagás?</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    className={cn(fieldOption(form.cardId == null), "text-center")}
+                    onClick={() => set({ cardId: null })}
+                  >
+                    Efectivo / aparte
+                  </button>
+                  {cards.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={cn(fieldOption(form.cardId === c.id), "truncate text-center")}
+                      onClick={() => set({ cardId: c.id })}
+                    >
+                      {c.name}
+                      {c.lastFour ? ` ···· ${c.lastFour}` : ""}
+                    </button>
+                  ))}
+                </div>
+                {form.cardId != null && (
+                  <p className="text-[12px] text-muted-foreground">
+                    No se paga aparte: suma al resumen de la tarjeta, que vence el mes siguiente.
+                  </p>
+                )}
+              </div>
+            )}
 
             {!bill && (
               <div className="grid grid-cols-2 gap-2">

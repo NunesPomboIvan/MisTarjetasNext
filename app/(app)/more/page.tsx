@@ -134,7 +134,8 @@ async function getRowValues(activeTitularId: string | null | undefined) {
   const thisMonth = formatDate(todayStart, "yyyy-MM");
   for (const month of [thisMonth, shiftMonthKey(thisMonth, 1)]) {
     for (const o of billsForMonth((bills ?? []) as Bill[], billPayments ?? [], month)) {
-      if (o.paid) continue;
+      // Con tarjeta no se paga aparte: ya cuenta en el vencimiento de la tarjeta.
+      if (o.paid || o.bill.card_id) continue;
       const days = differenceInCalendarDays(parseLocalDate(o.dueDateKey), todayStart);
       if (days < 0) continue;
       if (!nextDue || days < nextDue.days) nextDue = { days, name: o.bill.name.trim() || "Servicio" };

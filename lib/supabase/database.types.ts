@@ -594,6 +594,8 @@ export interface Database {
           month: string;
           recurring: boolean;
           end_month: string | null;
+          /** Tarjeta con la que se paga (migración 0022); null = efectivo. */
+          card_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -606,6 +608,7 @@ export interface Database {
           month: string;
           recurring?: boolean;
           end_month?: string | null;
+          card_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -615,6 +618,7 @@ export interface Database {
           due_day?: number;
           month?: string;
           end_month?: string | null;
+          card_id?: string | null;
         };
         Relationships: [];
       };
