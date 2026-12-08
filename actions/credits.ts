@@ -320,3 +320,57 @@ export async function setCreditEndMonth(id: string, endMonth: string | null): Pr
     .eq("user_id", userId);
   return done(error);
 }
+
+/**
+ * Edita una persona en todos sus créditos y deudas del titular activo:
+ * le cambia el nombre, o la enlaza con otro titular (pasa a ser ese titular
+ * y él los ve al revés). Los que cargó otro titular no se tocan: ahí la
+ * persona es ese titular.
+ */
+export async function updateCreditPerson(
+  from: string,
+  target: { name: string } | { titularId: string }
+): Promise<{ success: true; name: string } | { success: false; error: string }> {
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { data, error } = await supabase.from("credits").select("*").eq("user_id", userId);
+  if (error) return { success: false, error: error.message };
+  const rows = data ?? [];
+  const hasTitular = rows.some((r) => r.titular_id !== undefined);
+  const { titulares, activeId } = await resolveTitulares();
+  const first = titulares[0]?.id ?? null;
+
+  let patch: { debtor: string; counterpart_titular_id?: string | null };
+  if ("titularId" in target) {
+    if (!hasTitular) return { success: false, error: "Falta aplicar la migración 0026_creditos_por_titular.sql" };
+    const t = titulares.find((x) => x.id === target.titularId);
+    if (!t || t.id === activeId) return { success: false, error: "Titular inválido" };
+    patch = { debtor: t.name.trim(), counterpart_titular_id: t.id };
+  } else {
+    const name = target.name.trim();
+    if (!name) return { success: false, error: "Poné un nombre" };
+    if (name.length > 40) return { success: false, error: "Nombre: máximo 40 caracteres" };
+    patch = { debtor: name, ...(hasTitular ? { counterpart_titular_id: null } : {}) };
+  }
+
+  const ids = rows
+    .filter((r) => r.debtor.trim() === from.trim())
+    .filter((r) => !hasTitular || !activeId || (r.titular_id ?? first) === activeId)
+    .map((r) => r.id);
+  if (ids.length === 0) {
+    return { success: false, error: "No hay créditos de esta persona cargados por este titular" };
+  }
+
+  // De a tandas: la lista de ids va en la URL.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error: upErr } = await supabase
+      .from("credits")
+      .update(patch)
+      .in("id", ids.slice(i, i + 100))
+      .eq("user_id", userId);
+    if (upErr) return { success: false, error: upErr.message };
+  }
+  const r = done(null);
+  return r.success ? { success: true, name: patch.debtor } : r;
+}

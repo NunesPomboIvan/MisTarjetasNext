@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Minus, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
@@ -12,6 +12,7 @@ import {
   setCreditMonthCollected,
   updateCredit,
   updateCreditGroup,
+  updateCreditPerson,
   type CreditInput,
 } from "@/actions/credits";
 import { AmountInput } from "@/components/expenses/amount-input";
@@ -521,6 +522,11 @@ function PersonView({
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("pending");
   const [editing, setEditing] = useState<Editing>(null);
+  const [editingPerson, setEditingPerson] = useState(false);
+  // Si todo lo cargó otro titular, la persona ES ese titular: no se edita acá.
+  const canEditPerson =
+    occurrences.length === 0 || occurrences.some((o) => !(o.credit as TitularCredit).mirror);
+  const linkedTitular = occurrences.some((o) => (o.credit as TitularCredit).linked);
 
   const pending = occurrences.filter((o) => !o.collected);
   const totalPending = pending.reduce((s, o) => s + occArs(o, rate), 0);
@@ -555,7 +561,25 @@ function PersonView({
           <Plus className="h-4 w-4" />
           {copy.newOne}
         </Button>
+        {canEditPerson && (
+          <Button
+            variant="ghost"
+            className="mt-1 h-9 w-full text-[13px] text-muted-foreground"
+            onClick={() => setEditingPerson(true)}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            Editar persona
+          </Button>
+        )}
       </section>
+
+      <PersonSheet
+        key={editingPerson ? "open" : "closed"}
+        open={editingPerson}
+        debtor={debtor}
+        linkedTitular={linkedTitular}
+        onClose={() => setEditingPerson(false)}
+      />
 
       {monthly.length > 0 && (
         <section className="space-y-2">
@@ -1383,6 +1407,134 @@ function monthsBetween(from: string, to: string): number {
   const [fy, fm] = from.split("-").map(Number);
   const [ty, tm] = to.split("-").map(Number);
   return (ty - fy) * 12 + (tm - fm);
+}
+
+/**
+ * Editar una persona: cambiarle el nombre o enlazarla con otro titular. Se
+ * aplica a todos sus créditos y deudas del titular activo.
+ */
+function PersonSheet({
+  open,
+  debtor,
+  linkedTitular,
+  onClose,
+}: {
+  open: boolean;
+  debtor: string;
+  /** Hoy ya es un titular enlazado. */
+  linkedTitular: boolean;
+  onClose: () => void;
+}) {
+  const kind = useKind();
+  const router = useRouter();
+  const otherTitulares = useContext(TitularesContext);
+  const [pending, startTransition] = useTransition();
+  const [mode, setMode] = useState<"name" | "titular">(
+    linkedTitular && otherTitulares.length > 0 ? "titular" : "name"
+  );
+  const [name, setName] = useState(debtor);
+  const [titularId, setTitularId] = useState<string | null>(
+    otherTitulares.find((t) => t.name === debtor)?.id ?? null
+  );
+
+  function save() {
+    if (mode === "titular" && !titularId) return toast.error("Elegí un titular");
+    if (mode === "name" && !name.trim()) return toast.error("Poné un nombre");
+    startTransition(async () => {
+      const r = await updateCreditPerson(
+        debtor,
+        mode === "titular" ? { titularId: titularId! } : { name }
+      );
+      if (!r.success) {
+        toast.error(r.error);
+        return;
+      }
+      onClose();
+      if (r.name !== debtor) router.replace(personHref(r.name, kind));
+      else router.refresh();
+    });
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+      >
+        <SheetHeader>
+          <SheetTitle>Editar persona</SheetTitle>
+          <SheetDescription>Se cambia en todos sus créditos y deudas.</SheetDescription>
+        </SheetHeader>
+
+        <div className="space-y-4 px-4 pb-4">
+          {otherTitulares.length > 0 && (
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  ["name", "Nombre"],
+                  ["titular", "Un titular"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={cn(fieldOption(mode === value), "text-center")}
+                  onClick={() => setMode(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mode === "name" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="person-name">Nombre</Label>
+              <Input
+                id="person-name"
+                value={name}
+                maxLength={40}
+                autoFocus
+                onChange={(e) => setName(e.target.value)}
+                className="h-10"
+              />
+              <p className="text-[12px] text-muted-foreground">
+                {linkedTitular
+                  ? "Deja de estar enlazado: el otro titular ya no lo va a ver."
+                  : "Si ya existe otra persona con ese nombre, se juntan."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <Label>Titular</Label>
+              <div className="grid gap-2">
+                {otherTitulares.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={cn(fieldOption(titularId === t.id), "flex items-center gap-2")}
+                    onClick={() => setTitularId(t.id)}
+                  >
+                    <Link2 className="h-4 w-4 text-primary" />
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[12px] text-muted-foreground">
+                Queda enlazado: ese titular lo ve al revés en sus créditos y deudas, y los dos lo
+                pueden modificar.
+              </p>
+            </div>
+          )}
+
+          <Button className="btn-glass-primary h-10 w-full" disabled={pending} onClick={save}>
+            {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+            Guardar
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 }
 
 /** Valor con botones a los costados: ‹ Dic 2026 › o − 3 +. */
