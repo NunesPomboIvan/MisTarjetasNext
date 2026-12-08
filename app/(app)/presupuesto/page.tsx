@@ -3,7 +3,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
-import { computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
+import { computeDuesByMonth, computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
 import { expandCredits } from "@/lib/credits/expand";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { budgetCreditDetail } from "@/lib/budget/optimistic";
@@ -12,7 +12,8 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import { computeCategorySpend } from "@/lib/budget/categories";
-import type { BillPaymentRow } from "@/lib/bills";
+import { billsForMonth, type BillPaymentRow } from "@/lib/bills";
+import { budgetStartMonth } from "@/lib/budget/settled";
 import type {
   Bill,
   BudgetLine,
@@ -58,7 +59,7 @@ interface PresupuestoPageProps {
 
 export default async function PresupuestoPage({ searchParams }: PresupuestoPageProps) {
   const { m } = await searchParams;
-  const month = isMonthKey(m) ? m : formatDate(nowInArgentina(), "yyyy-MM");
+  const requestedMonth = isMonthKey(m) ? m : null;
 
   const supabase = await createClient();
   const {
@@ -85,6 +86,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: installments },
     { data: bills },
     { data: billPayments },
+    { data: paidPeriods },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
@@ -102,6 +104,12 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Servicios de Vencimientos (para los renglones conectados a categorías).
     supabase.from("bills").select("*").eq("user_id", userId),
     supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
+    // Resúmenes de tarjeta pagados: para saber si el mes actual ya está saldado.
+    supabase
+      .from("card_period_payments")
+      .select("card_id, period_key")
+      .eq("user_id", userId)
+      .eq("paid", true),
   ]);
 
   const header = (
@@ -184,6 +192,33 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     payments: (billPayments ?? []) as BillPaymentRow[],
     months: Array.from({ length: 73 }, (_, i) => shiftMonthKey(today, i - 36)),
   });
+
+  // Sin ?m=, abre en el mes actual; si ya se pagó todo lo que vence en él,
+  // ese mes terminó y abre en el siguiente.
+  const month =
+    requestedMonth ??
+    (() => {
+      const activeCards = (cards ?? []) as Card[];
+      const dues = computeDuesByMonth(
+        {
+          cards: activeCards,
+          expenses: (expenses ?? []) as Expense[],
+          loans: (loans ?? []) as Loan[],
+          allInstallments: (installments ?? []) as LoanInstallment[],
+          paidCardPeriods: new Set((paidPeriods ?? []).map((p) => `${p.card_id}:${p.period_key}`)),
+          now: nowInArgentina(),
+        },
+        [today]
+      )[today];
+      const cardIds = new Set(activeCards.map((c) => c.id));
+      // Los servicios pagados con tarjeta se pagan con el resumen.
+      const cashBills = ((bills ?? []) as Bill[]).filter((b) => !b.card_id || !cardIds.has(b.card_id));
+      return budgetStartMonth(today, {
+        cardsLoans: [...dues.cards, ...dues.loans],
+        bills: billsForMonth(cashBills, (billPayments ?? []) as BillPaymentRow[], today),
+        debts: budgetCredits.filter((c) => c.kind === "debt" && c.month === today),
+      });
+    })();
 
   const rateByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
