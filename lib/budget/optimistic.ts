@@ -13,6 +13,7 @@
 import type { BudgetLineInput } from "@/actions/budget";
 import type { CreditInput } from "@/actions/credits";
 import { sameLineName } from "@/lib/budget/validate";
+import { toArsAmount } from "@/lib/budget/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import type { BudgetLine, BudgetLineKind, Currency } from "@/lib/supabase/database.types";
 
@@ -305,3 +306,44 @@ export function applyBudgetLinesPatch(lines: BudgetLine[], patch: BudgetLinesPat
 
 export const applyBudgetLinesPatches = (lines: BudgetLine[], patches: BudgetLinesPatch[]) =>
   patches.reduce(applyBudgetLinesPatch, lines);
+
+/* ── Saldo por persona (créditos − deudas del mes) ────────────────────── */
+
+export interface PersonBalance {
+  debtor: string;
+  /** Saldo en pesos, siempre positivo: lo que queda después de compensar. */
+  total: number;
+  /** Todos los cobros y pagos del mes de esa persona (créditos y deudas). */
+  items: BudgetCredit[];
+  /** true si tiene créditos y deudas a la vez (el total es un saldo). */
+  mixed: boolean;
+}
+
+/**
+ * Si una persona te debe y le debés en el mismo mes, se compensa: si te
+ * debe más, el saldo va a créditos; si le debés más, a deudas. Saldo 0 (se
+ * cancelan) queda en créditos, en cero. El nombre se compara sin mayúsculas.
+ */
+export function balanceByPerson(
+  items: BudgetCredit[],
+  rate: number | null
+): { credits: PersonBalance[]; debts: PersonBalance[] } {
+  const map = new Map<string, { debtor: string; net: number; items: BudgetCredit[]; kinds: Set<string> }>();
+  for (const c of items) {
+    const key = c.debtor.trim().toLocaleLowerCase("es");
+    const g = map.get(key) ?? { debtor: c.debtor.trim(), net: 0, items: [], kinds: new Set<string>() };
+    const ars = toArsAmount(c.amount, c.currency, rate);
+    g.net += c.kind === "debt" ? -ars : ars;
+    g.items.push(c);
+    g.kinds.add(c.kind);
+    map.set(key, g);
+  }
+  const credits: PersonBalance[] = [];
+  const debts: PersonBalance[] = [];
+  for (const g of map.values()) {
+    const balance = { debtor: g.debtor, total: Math.abs(g.net), items: g.items, mixed: g.kinds.size > 1 };
+    (g.net < 0 ? debts : credits).push(balance);
+  }
+  const byTotal = (a: PersonBalance, b: PersonBalance) => b.total - a.total;
+  return { credits: credits.sort(byTotal), debts: debts.sort(byTotal) };
+}

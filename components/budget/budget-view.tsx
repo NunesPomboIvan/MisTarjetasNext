@@ -25,17 +25,19 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import { computeBudget, toArsAmount, type BudgetRow } from "@/lib/budget/calculate";
+import { computeBudget, type BudgetRow } from "@/lib/budget/calculate";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import {
   applyBudgetPatches,
+  balanceByPerson,
   creditInputToBudgetCredits,
   isTempId,
   newTempId,
   type BudgetCredit,
   type BudgetData,
   type BudgetPatch,
+  type PersonBalance,
 } from "@/lib/budget/optimistic";
 import { validateBudgetEntry } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
@@ -44,7 +46,7 @@ import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
 
-type PersonGroup = { debtor: string; total: number; items: BudgetCredit[] };
+type PersonGroup = PersonBalance;
 
 interface BudgetViewProps {
   /** Mes inicial ("YYYY-MM"), de la URL o el actual. */
@@ -142,30 +144,20 @@ export function BudgetView({
 
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
-  const monthAll = credits.filter((c) => c.month === month);
-  const monthCredits = monthAll.filter((c) => c.kind !== "debt");
-  const monthDebts = monthAll.filter((c) => c.kind === "debt");
-  // Créditos / deudas del mes agrupados por persona, con el total en pesos.
-  const byPerson = (cs: BudgetCredit[]): PersonGroup[] =>
-    [
-      ...cs
-        .reduce((map, c) => {
-          const g = map.get(c.debtor) ?? { debtor: c.debtor, total: 0, items: [] as BudgetCredit[] };
-          g.total += toArsAmount(c.amount, c.currency, rate);
-          g.items.push(c);
-          return map.set(c.debtor, g);
-        }, new Map<string, PersonGroup>())
-        .values(),
-    ].sort((a, b) => b.total - a.total);
-  const creditsByDebtor = byPerson(monthCredits);
-  const debtsByPerson = byPerson(monthDebts);
+  // Créditos / deudas del mes por persona, compensados: si alguien te debe
+  // y le debés, queda sólo el saldo, en créditos o en deudas según quién
+  // debe más (total en pesos).
+  const { credits: creditsByDebtor, debts: debtsByPerson } = balanceByPerson(
+    credits.filter((c) => c.month === month),
+    rate
+  );
 
   // Sin useMemo manual: lo memoiza el React Compiler.
   const s = computeBudget({
     lines,
     monthValues: new Map(values.filter((v) => v.month === month).map((v) => [v.line_id, v.amount])),
-    credits: monthCredits,
-    debts: monthDebts,
+    credits: creditsByDebtor.map((g) => ({ amount: g.total, currency: "ARS" as const })),
+    debts: debtsByPerson.map((g) => ({ amount: g.total, currency: "ARS" as const })),
     cardsLoans: cardsLoansByMonth[month] ?? 0,
     rate,
     categorySpend: categorySpendByMonth?.[month],
@@ -436,6 +428,7 @@ function PersonRow({ group: g, kind }: { group: PersonGroup; kind: "credit" | "d
           {g.debtor}
           <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
             {debt ? "le debés" : "te debe"}
+            {g.mixed ? " · saldo" : ""}
           </span>
         </span>
         {g.items.map((c, i) => (
@@ -445,8 +438,10 @@ function PersonRow({ group: g, kind }: { group: PersonGroup; kind: "credit" | "d
           >
             {c.collected && <Check className="h-3 w-3 flex-shrink-0 text-emerald-500" strokeWidth={3} />}
             <span className="min-w-0 truncate">
-              {c.detail} · {fmtMoney(c.amount, c.currency)}
-              {c.collected ? (debt ? " · pagado" : " · cobrado") : ""}
+              {/* Con créditos y deudas juntos, el signo dice para qué lado va. */}
+              {c.detail} · {g.mixed ? (c.kind === "debt" ? "−" : "+") : ""}
+              {fmtMoney(c.amount, c.currency)}
+              {c.collected ? (c.kind === "debt" ? " · pagado" : " · cobrado") : ""}
             </span>
           </span>
         ))}
