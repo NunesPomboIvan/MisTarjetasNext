@@ -11,6 +11,7 @@ import {
   setCreditCollected,
   setCreditMonthCollected,
   updateCredit,
+  updateCreditGroup,
   type CreditInput,
 } from "@/actions/credits";
 import { AmountInput } from "@/components/expenses/amount-input";
@@ -36,7 +37,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
-import { validateCreditInput } from "@/lib/credits/validate";
+import { splitInstallments, validateCreditInput } from "@/lib/credits/validate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -854,14 +855,36 @@ function CreditSheet({
     });
   }
 
-  const n =
-    mode === "installments"
+  // Editando una cuota: sólo esa o todas las del grupo.
+  const isGroup = credit?.group_id != null && (credit.installments ?? 0) > 1;
+  const [scope, setScope] = useState<"one" | "all">("one");
+  const editAll = isGroup && scope === "all";
+
+  const n = editAll
+    ? credit!.installments!
+    : mode === "installments"
       ? (form.installments ?? 2)
       : mode === "undated"
         ? (form.installments ?? 1)
         : 1;
+  // En cuotas el monto se carga como total y se reparte solo; "Por cuota"
+  // queda para cargarlo (o arreglarlo) a mano. Editando todas las cuotas
+  // arranca por cuota: el total exacto del grupo no se tiene acá.
+  const [amountMode, setAmountMode] = useState<"total" | "each">(credit ? "each" : "total");
+  const multi = n > 1 && (!credit || editAll);
+  const byTotal = multi && amountMode === "total";
+  const amounts = byTotal && form.amount > 0 ? splitInstallments(form.amount, n) : undefined;
+  function switchAmountMode(next: "total" | "each") {
+    if (next === amountMode) return;
+    setAmountMode(next);
+    if (form.amount > 0) {
+      set({ amount: next === "each" ? Math.round((form.amount / n) * 100) / 100 : form.amount * n });
+    }
+  }
+
   const payload: CreditInput = {
     ...form,
+    ...(amounts ? { amount: amounts[0], amounts } : {}),
     installments: n,
     recurring: !credit && monthly,
     kind,
@@ -969,8 +992,73 @@ function CreditSheet({
               ))}
             </div>
 
+            {isGroup && (
+              <div className="space-y-1.5">
+                <Label>Cambiar</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      ["one", `Sólo la cuota ${credit!.installment}`],
+                      ["all", `Las ${credit!.installments} cuotas`],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={cn(fieldOption(scope === value), "text-center")}
+                      onClick={() => {
+                        setScope(value);
+                        // Vuelve al monto de esta cuota, por cuota.
+                        setAmountMode("each");
+                        set({ amount: Number(credit!.amount) });
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <Label>{n > 1 ? "Monto de cada cuota" : monthly ? "Monto por mes" : "Monto"}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label>
+                  {multi
+                    ? byTotal
+                      ? "Monto total"
+                      : "Monto de cada cuota"
+                    : n > 1 || isGroup
+                      ? "Monto de esta cuota"
+                      : monthly
+                        ? "Monto por mes"
+                        : "Monto"}
+                </Label>
+                {multi && (
+                  <div className="flex rounded-full bg-muted p-0.5 text-[12px] font-medium">
+                    {(
+                      [
+                        ["total", "Total"],
+                        ["each", "Por cuota"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={amountMode === value}
+                        onClick={() => switchAmountMode(value)}
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 transition-colors",
+                          amountMode === value
+                            ? "bg-card text-foreground shadow-sm"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <AmountInput
                 value={form.amount}
                 onChange={(v) => set({ amount: v ?? 0 })}
@@ -1006,7 +1094,8 @@ function CreditSheet({
               </div>
             )}
 
-            {canToggleDate && (
+            {/* La fecha se pone de a una cuota. */}
+            {canToggleDate && !editAll && (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1054,7 +1143,15 @@ function CreditSheet({
             {!undated && (
               <div className={cn("grid gap-2", mode === "installments" && !credit ? "grid-cols-2" : "grid-cols-1")}>
                 <div className="min-w-0 space-y-1.5">
-                  <Label>{monthly ? "Desde" : n > 1 ? "Primera cuota" : copy.month}</Label>
+                  <Label>
+                    {monthly
+                      ? "Desde"
+                      : isGroup
+                        ? "Mes de esta cuota"
+                        : n > 1
+                          ? "Primera cuota"
+                          : copy.month}
+                  </Label>
                   <Stepper
                     value={monthName(form.month)}
                     onPrev={() => set({ month: shiftMonthKey(form.month, -1) })}
@@ -1120,12 +1217,39 @@ function CreditSheet({
               </p>
             )}
 
-            {!credit && n > 1 && form.amount > 0 && (
+            {multi && form.amount > 0 && (
               <p className="text-[12px] text-muted-foreground">
-                {n} cuotas de {formatCurrency(form.amount, form.currency)} ={" "}
-                <span className="font-semibold text-foreground">
-                  {formatCurrency(form.amount * n, form.currency)}
-                </span>
+                {amounts ? (
+                  <>
+                    {amounts[0] === amounts[n - 1] ? (
+                      <span className="font-semibold text-foreground">
+                        {n} cuotas de {formatCurrency(amounts[0], form.currency)}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-foreground">
+                          {n - 1} cuotas de {formatCurrency(amounts[0], form.currency)}
+                        </span>{" "}
+                        y la última de {formatCurrency(amounts[n - 1], form.currency)}
+                      </>
+                    )}
+                    {editAll ? " (reemplaza el monto de todas)" : ""}
+                  </>
+                ) : (
+                  <>
+                    {n} cuotas de {formatCurrency(form.amount, form.currency)} ={" "}
+                    <span className="font-semibold text-foreground">
+                      {formatCurrency(form.amount * n, form.currency)}
+                    </span>
+                  </>
+                )}
+              </p>
+            )}
+            {editAll && form.month !== credit!.month && (
+              <p className="text-[12px] text-muted-foreground">
+                Todas las cuotas se corren {Math.abs(monthsBetween(credit!.month, form.month))}{" "}
+                {Math.abs(monthsBetween(credit!.month, form.month)) === 1 ? "mes" : "meses"}{" "}
+                {monthsBetween(credit!.month, form.month) > 0 ? "para adelante" : "para atrás"}.
               </p>
             )}
 
@@ -1145,7 +1269,12 @@ function CreditSheet({
                   return;
                 }
                 run(
-                  () => (credit ? updateCredit(credit.id, payload) : createCredit(payload)),
+                  () =>
+                    credit
+                      ? editAll
+                        ? updateCreditGroup(credit.id, payload)
+                        : updateCredit(credit.id, payload)
+                      : createCredit(payload),
                   () => onSaved?.(form.debtor)
                 );
               }}
@@ -1189,6 +1318,13 @@ function CreditSheet({
       />
     </>
   );
+}
+
+/** Meses de `from` a `to` (ambos "yyyy-MM"). */
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
+  return (ty - fy) * 12 + (tm - fm);
 }
 
 /** Valor con botones a los costados: ‹ Dic 2026 › o − 3 +. */

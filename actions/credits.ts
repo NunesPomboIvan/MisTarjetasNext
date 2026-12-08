@@ -15,6 +15,11 @@ export interface CreditInput {
   description: string;
   /** Monto de cada cuota. */
   amount: number;
+  /**
+   * Monto de cada cuota, en orden, cuando no son todas iguales (un total
+   * repartido: la última se lleva el redondeo). Pisa a `amount`.
+   */
+  amounts?: number[];
   currency: Currency;
   /** Mes de cobro (de la primera cuota). */
   month: string;
@@ -80,7 +85,7 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
     user_id: userId,
     debtor: input.debtor.trim(),
     description: input.description.trim() || null,
-    amount: input.amount,
+    amount: input.amounts?.[i] ?? input.amount,
     currency: input.currency,
     // Sin fecha: el mes es sólo el de alta (para ordenar), igual en todas.
     month: input.undated ? input.month : shiftMonthKey(input.month, i),
@@ -118,6 +123,63 @@ export async function updateCredit(id: string, input: CreditInput): Promise<Cred
     .eq("id", id)
     .eq("user_id", userId);
   return done(error);
+}
+
+/**
+ * Edita todas las cuotas del grupo de `id`: persona, detalle, moneda y monto
+ * (el mismo para todas, o `amounts` en orden de cuota). Si cambia el mes, se
+ * corren todas la misma cantidad de meses. Lo cobrado y la fecha no se tocan.
+ */
+export async function updateCreditGroup(id: string, input: CreditInput): Promise<CreditResult> {
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { data: current } = await supabase
+    .from("credits")
+    .select("group_id, month")
+    .eq("id", id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!current?.group_id) return updateCredit(id, input);
+
+  const { data: rows, error: rowsError } = await supabase
+    .from("credits")
+    .select("id, month, installment")
+    .eq("group_id", current.group_id)
+    .eq("user_id", userId);
+  if (rowsError) return done(rowsError);
+
+  const n = rows?.length ?? 0;
+  const invalid = validate({ ...input, installments: input.amounts ? n : 1 });
+  if (invalid) return { success: false, error: invalid };
+
+  const delta = monthDiff(current.month, input.month);
+  const common = {
+    debtor: input.debtor.trim(),
+    description: input.description.trim() || null,
+    currency: input.currency,
+  };
+  const results = await Promise.all(
+    (rows ?? []).map((r) =>
+      supabase
+        .from("credits")
+        .update({
+          ...common,
+          amount: input.amounts?.[(r.installment ?? 1) - 1] ?? input.amount,
+          ...(delta !== 0 ? { month: shiftMonthKey(r.month, delta) } : {}),
+        })
+        .eq("id", r.id)
+        .eq("user_id", userId)
+    )
+  );
+  return done(results.find((r) => r.error)?.error ?? null);
+}
+
+/** Meses de `from` a `to` (ambos "yyyy-MM"). */
+function monthDiff(from: string, to: string): number {
+  const [fy, fm] = from.split("-").map(Number);
+  const [ty, tm] = to.split("-").map(Number);
+  return (ty - fy) * 12 + (tm - fm);
 }
 
 export async function setCreditCollected(id: string, collected: boolean): Promise<CreditResult> {

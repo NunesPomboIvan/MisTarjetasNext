@@ -15,9 +15,23 @@ export function validateCreditInput(input: CreditInput): string | null {
   if (!isMonthKey(input.month)) return "Mes inválido";
   const n = input.installments ?? 1;
   if (!Number.isInteger(n) || n < 1 || n > 60) return "Cuotas: entre 1 y 60";
+  if (input.amounts && (input.amounts.length !== n || input.amounts.some((a) => !(a > 0))))
+    return "Montos de las cuotas inválidos";
   if (input.endMonth != null) {
     if (!isMonthKey(input.endMonth)) return "Último mes inválido";
     if (input.endMonth < input.month) return "El último mes no puede ser anterior al primero";
   }
   return null;
+}
+
+/**
+ * Reparte un total en `n` cuotas iguales, en centavos; lo que sobra del
+ * redondeo va a la última, así la suma da exactamente el total.
+ */
+export function splitInstallments(total: number, n: number): number[] {
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / n);
+  return Array.from({ length: n }, (_, i) =>
+    (i === n - 1 ? cents - base * (n - 1) : base) / 100
+  );
 }

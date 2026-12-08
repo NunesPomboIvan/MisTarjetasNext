@@ -244,6 +244,7 @@ export function creditInputToBudgetCredits(input: CreditInput, until: string): B
   const n = input.installments ?? 1;
   return Array.from({ length: n }, (_, i) => ({
     ...base,
+    amount: input.amounts?.[i] ?? input.amount,
     month: shiftMonthKey(input.month, i),
     detail: budgetCreditDetail({
       description,
