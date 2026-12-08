@@ -3,7 +3,7 @@
  * Cache-first para shell estática, network-first para datos dinámicos.
  */
 
-const CACHE_NAME = "mis-tarjetas-v1";
+const CACHE_NAME = "mis-tarjetas-v2";
 const SHELL_ASSETS = [
   "/",
   "/login",

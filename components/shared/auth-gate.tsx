@@ -18,12 +18,14 @@ import {
   verifyPin,
   type BiometricFailReason,
 } from "@/lib/security/local-lock";
+import { createClient } from "@/lib/supabase/client";
 
-const STORAGE_KEY = "mt_auth_v1";
+const EMAIL_KEY = "mt_auth_email";
 
 /**
- * Gate de autenticación local + bloqueo opcional con PIN o biometría.
- * Si no hay sesión guardada, redirige a /login. Si la sesión está pero
+ * Gate de sesión (Supabase Auth) + bloqueo opcional con PIN o biometría.
+ * El proxy ya manda al login a quien no tiene sesión; esto cubre la sesión
+ * que vence con la app abierta. Si la sesión está pero
  * el usuario configuró un PIN o Face ID, se exige antes de mostrar la app.
  */
 export function AuthGate({ children }: { children: React.ReactNode }) {
@@ -33,21 +35,26 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   );
 
   React.useEffect(() => {
-    try {
-      const ok = localStorage.getItem(STORAGE_KEY) === "1";
-      if (!ok) {
-        router.replace("/login");
-        return;
-      }
-    } catch {
-      router.replace("/login");
-      return;
-    }
-
-    // Init de una sola vez tras leer localStorage (no hay servidor con el que
-    // sincronizar el estado de bloqueo).
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPhase(isLockEnabled() && !isUnlocked() ? "locked" : "ready");
+    let cancelled = false;
+    void createClient()
+      .auth.getSession()
+      .then(({ data: { session } }) => {
+        if (cancelled) return;
+        if (!session) {
+          router.replace("/login");
+          return;
+        }
+        // Para mostrar el nombre/email en Cuenta sin ir al servidor.
+        try {
+          if (session.user.email) localStorage.setItem(EMAIL_KEY, session.user.email);
+          // Marca vieja del login local: ya no se usa.
+          localStorage.removeItem("mt_auth_v1");
+        } catch {}
+        setPhase(isLockEnabled() && !isUnlocked() ? "locked" : "ready");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [router]);
 
   if (phase === "checking") {
