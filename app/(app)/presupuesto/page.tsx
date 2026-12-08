@@ -3,6 +3,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { creditsForTitular } from "@/lib/credits/titular";
+import { forActiveTitular } from "@/lib/titulares/filter";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { computeDuesByMonth, computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
 import { expandCredits } from "@/lib/credits/expand";
@@ -144,7 +145,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     );
   }
 
-  const allLines = (lines ?? []) as BudgetLine[];
+  // Los renglones del titular activo.
+  const allLines = forActiveTitular((lines ?? []) as BudgetLine[], titulares, activeTitularId);
+  const lineIds = new Set(allLines.map((l) => l.id));
   if (allLines.length === 0) {
     return (
       <div className="space-y-5">
@@ -242,7 +245,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       <BudgetView
         initialMonth={month}
         lines={allLines}
-        values={(values ?? []).map((v) => ({ ...v, amount: Number(v.amount) }))}
+        values={(values ?? [])
+          .filter((v) => lineIds.has(v.line_id))
+          .map((v) => ({ ...v, amount: Number(v.amount) }))}
         credits={budgetCredits}
         cardsLoansByMonth={cardsLoansByMonth}
         categorySpendByMonth={categorySpendByMonth}

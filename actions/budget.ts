@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_BUDGET_LINES, isMonthKey } from "@/lib/budget/calculate";
 import { sameLineName, validateBudgetEntry, validateBudgetLine } from "@/lib/budget/validate";
-import type { BudgetLineKind, Currency } from "@/lib/supabase/database.types";
+import type { BudgetLine, BudgetLineKind, Currency } from "@/lib/supabase/database.types";
+import { resolveTitulares } from "@/lib/titulares/server";
+import { forActiveTitular } from "@/lib/titulares/filter";
 
 export type BudgetResult = { success: true } | { success: false; error: string };
 
@@ -22,19 +24,35 @@ function done(error: { message: string } | null): BudgetResult {
   return { success: true };
 }
 
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Renglones del titular activo y el campo para crear uno nuevo a su nombre
+ * (sin la migración 0027 no hay columna: todos y sin campo).
+ */
+async function titularLines(supabase: Supabase, userId: string) {
+  const [{ data }, { titulares, activeId }] = await Promise.all([
+    supabase.from("budget_lines").select("*").eq("user_id", userId),
+    resolveTitulares(),
+  ]);
+  const rows = (data ?? []) as BudgetLine[];
+  const { error: noColumn } = await supabase.from("budget_lines").select("titular_id").limit(1);
+  return {
+    lines: forActiveTitular(rows, titulares, activeId),
+    owner: !noColumn && activeId ? { titular_id: activeId } : {},
+  };
+}
+
 /** Crea los renglones de la planilla original (sólo si no hay ninguno). */
 export async function seedBudgetLines(): Promise<BudgetResult> {
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
-  const { count } = await supabase
-    .from("budget_lines")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId);
-  if (count) return { success: true };
+  const { lines, owner } = await titularLines(supabase, userId);
+  if (lines.length > 0) return { success: true };
 
   const { error } = await supabase.from("budget_lines").insert(
-    DEFAULT_BUDGET_LINES.map((l, i) => ({ ...l, user_id: userId, sort_order: i }))
+    DEFAULT_BUDGET_LINES.map((l, i) => ({ ...l, ...owner, user_id: userId, sort_order: i }))
   );
   return done(error);
 }
@@ -69,24 +87,20 @@ export async function createBudgetLine(input: BudgetLineInput): Promise<BudgetRe
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
-  // Al final de la lista.
-  const { data: last } = await supabase
-    .from("budget_lines")
-    .select("sort_order")
-    .eq("user_id", userId)
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // Al final de la lista (del titular activo).
+  const { lines, owner } = await titularLines(supabase, userId);
+  const last = Math.max(-1, ...lines.map((l) => l.sort_order));
 
   const { error } = await supabase.from("budget_lines").insert({
     user_id: userId,
+    ...owner,
     name: input.name.trim(),
     kind: input.kind,
     currency: input.currency,
     default_amount: input.default_amount,
     is_investment: input.kind === "allocation" && input.is_investment,
     ...lineCategory(input),
-    sort_order: (last?.sort_order ?? -1) + 1,
+    sort_order: last + 1,
   });
   return done(error);
 }
@@ -200,32 +214,25 @@ export async function addBudgetEntry(input: BudgetEntryInput): Promise<BudgetRes
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
-  const { data: existing } = await supabase
-    .from("budget_lines")
-    .select("id, name")
-    .eq("user_id", userId)
-    .eq("kind", input.kind)
-    .eq("archived", false);
-  const match = (existing ?? []).find((l) => sameLineName(l.name, name));
+  // Sólo entre los renglones del titular activo.
+  const { lines, owner } = await titularLines(supabase, userId);
+  const match = lines.find(
+    (l) => l.kind === input.kind && !l.archived && sameLineName(l.name, name)
+  );
 
   let lineId = match?.id;
   if (!lineId) {
-    const { data: last } = await supabase
-      .from("budget_lines")
-      .select("sort_order")
-      .eq("user_id", userId)
-      .order("sort_order", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const last = Math.max(-1, ...lines.map((l) => l.sort_order));
     const { data: created, error } = await supabase
       .from("budget_lines")
       .insert({
         user_id: userId,
+        ...owner,
         name,
         kind: input.kind,
         currency: input.currency,
         default_amount: input.scope === "fixed" ? input.amount : 0,
-        sort_order: (last?.sort_order ?? -1) + 1,
+        sort_order: last + 1,
       })
       .select("id")
       .single();

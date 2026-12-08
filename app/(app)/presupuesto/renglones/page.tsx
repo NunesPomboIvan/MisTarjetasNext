@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { SectionHeader } from "@/components/shared/section-header";
 import { BudgetLinesEditor } from "@/components/budget/budget-lines-editor";
+import { resolveTitulares } from "@/lib/titulares/server";
+import { forActiveTitular } from "@/lib/titulares/filter";
 import type { BudgetLine, Category } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Renglones del presupuesto" };
@@ -11,7 +13,7 @@ export default async function BudgetLinesPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data }, { data: categories }, { error: categoryColumnError }] = await Promise.all([
+  const [{ data }, { data: categories }, { error: categoryColumnError }, { titulares, activeId }] = await Promise.all([
     supabase
       .from("budget_lines")
       .select("*")
@@ -26,13 +28,14 @@ export default async function BudgetLinesPage() {
       .order("name"),
     // ¿Está la migración 0023 (categorías en el presupuesto)?
     supabase.from("budget_lines").select("category_id").limit(1),
+    resolveTitulares(),
   ]);
 
   return (
     <div className="space-y-5">
       <SectionHeader title="Renglones" backHref="/presupuesto" />
       <BudgetLinesEditor
-        lines={(data ?? []) as BudgetLine[]}
+        lines={forActiveTitular((data ?? []) as BudgetLine[], titulares, activeId)}
         categories={(categories ?? []) as Category[]}
         canPickCategory={!categoryColumnError}
       />

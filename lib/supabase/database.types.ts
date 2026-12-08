@@ -442,6 +442,8 @@ export interface Database {
           is_investment: boolean;
           sort_order: number;
           archived: boolean;
+          /** Titular dueño (migración 0027; sin ella no viene). */
+          titular_id?: string | null;
           /** Categoría conectada (migración 0023): lo gastado le resta. */
           category_id?: string | null;
           created_at: string;
@@ -456,6 +458,7 @@ export interface Database {
           is_investment?: boolean;
           sort_order?: number;
           archived?: boolean;
+          titular_id?: string | null;
           category_id?: string | null;
           created_at?: string;
         };
@@ -467,6 +470,7 @@ export interface Database {
           is_investment?: boolean;
           sort_order?: number;
           archived?: boolean;
+          titular_id?: string | null;
           category_id?: string | null;
         };
         Relationships: [];
