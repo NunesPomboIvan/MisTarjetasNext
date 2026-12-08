@@ -117,6 +117,8 @@ export interface Database {
           color_text: string;
           is_preset: boolean;
           created_at: string;
+          /** Madre (subcategoría). Sin la migración 0024 no viene. */
+          parent_id: string | null;
         };
         Insert: {
           id?: string;
@@ -127,6 +129,7 @@ export interface Database {
           color_text: string;
           is_preset?: boolean;
           created_at?: string;
+          parent_id?: string | null;
         };
         Update: {
           id?: string;
@@ -136,6 +139,7 @@ export interface Database {
           color_bg?: string;
           color_text?: string;
           is_preset?: boolean;
+          parent_id?: string | null;
         };
         Relationships: [];
       };

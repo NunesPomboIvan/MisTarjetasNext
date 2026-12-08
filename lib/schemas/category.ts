@@ -15,6 +15,8 @@ export const categorySchema = z.object({
   color_text: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "Color de texto inválido"),
+  /** Madre, para crear una subcategoría (sólo al crear; no se cambia después). */
+  parent_id: z.string().uuid().nullable().optional(),
 });
 
 export type CategoryFormData = z.infer<typeof categorySchema>;

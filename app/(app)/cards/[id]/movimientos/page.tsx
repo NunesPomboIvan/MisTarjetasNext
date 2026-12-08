@@ -10,6 +10,8 @@ import { MovimientosFilters } from "@/components/expenses/movimientos-filters";
 import { getCurrentPeriod, expenseFallsInPeriod, getAmountInPeriodArs, getInstallmentIndexInPeriod, getInstallmentAmountForIndex, toArs } from "@/lib/periods/calculate";
 import { formatDate, capitalize } from "@/lib/utils";
 import type { ExpenseWithCategory, Category } from "@/lib/supabase/database.types";
+import { categoryFilterOptions } from "@/lib/categories";
+import { categoryFilterIds } from "@/lib/category-filter";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -46,7 +48,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
     .order("created_at", { ascending: false });
 
   if (q) query = query.ilike("description", `%${q}%`);
-  if (category_id) query = query.eq("category_id", category_id);
+  if (category_id) query = query.in("category_id", await categoryFilterIds(supabase, category_id));
   if (date_from) query = query.gte("expense_date", date_from);
   if (date_to) query = query.lte("expense_date", date_to);
   if (cuotas === "multi") query = query.gt("installments", 1);
@@ -56,7 +58,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
     query,
     supabase
       .from("categories")
-      .select("id, name, emoji")
+      .select("*")
       .or(`user_id.eq.${user!.id},user_id.is.null`)
       .order("is_preset", { ascending: false })
       .order("name"),
@@ -64,7 +66,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
   const all = (expenses ?? []) as ExpenseWithCategory[];
   const filterCategories = (categoriesResult.data ?? []) as Pick<
     Category,
-    "id" | "name" | "emoji"
+    "id" | "name" | "emoji" | "parent_id"
   >[];
 
   const currentPeriod = getCurrentPeriod(card);
@@ -92,10 +94,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
         right={
           <MovimientosFilters
             basePath={`/cards/${id}/movimientos`}
-            categories={filterCategories.map((c) => ({
-              id: c.id,
-              label: `${c.emoji ?? ""} ${c.name}`.trim(),
-            }))}
+            categories={categoryFilterOptions(filterCategories)}
           />
         }
       />

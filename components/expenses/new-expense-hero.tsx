@@ -63,6 +63,8 @@ import {
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { cardLabel } from "@/lib/cards/card-type-label";
 import type { Card, Category } from "@/lib/supabase/database.types";
+import { rootCategories, rootIdMap } from "@/lib/categories";
+import { SubcategoryChips } from "./subcategory-chips";
 
 /** Comprobante de Mercado Pago compartido desde el Atajo de iOS. */
 export interface ReceiptPrefill {
@@ -930,8 +932,11 @@ interface CategoryGridProps {
 }
 
 function CategoryGrid({ categories, value, onChange, onCategoryCreated }: CategoryGridProps) {
-  const presets = categories.filter((c) => c.is_preset);
-  const customs = categories.filter((c) => !c.is_preset);
+  // Sólo las madres: las subcategorías aparecen abajo al elegir una.
+  const roots = rootCategories(categories);
+  const presets = roots.filter((c) => c.is_preset);
+  const customs = roots.filter((c) => !c.is_preset);
+  const selectedRootId = value ? (rootIdMap(categories).get(value) ?? value) : null;
   const ordered = [...presets, ...customs];
 
   // Orden compacto de los chips, recalculado con los anchos reales cada vez que
@@ -997,7 +1002,7 @@ function CategoryGrid({ categories, value, onChange, onCategoryCreated }: Catego
     <>
       <div ref={gridRef} className="flex flex-wrap gap-2">
         {display.map((cat) => {
-          const isSelected = value === cat.id;
+          const isSelected = selectedRootId === cat.id;
           return (
             <button
               key={cat.id}
@@ -1046,6 +1051,8 @@ function CategoryGrid({ categories, value, onChange, onCategoryCreated }: Catego
           <span>Nueva</span>
         </button>
       </div>
+
+      <SubcategoryChips categories={categories} value={value} onChange={onChange} className="mt-3" />
 
       <Sheet open={newOpen} onOpenChange={setNewOpen}>
         <SheetContent side="bottom" className="pb-safe">

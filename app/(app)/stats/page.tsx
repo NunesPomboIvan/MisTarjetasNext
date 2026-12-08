@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { StatsClient } from "./stats-client";
 import type { Expense, Category } from "@/lib/supabase/database.types";
+import { rollUpToParent } from "@/lib/categories";
 
 export const metadata = { title: "Estadísticas" };
 
@@ -35,14 +36,19 @@ export default async function StatsPage() {
     .eq("archived", false);
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
 
-  const [expensesResult, cardsResult] = await Promise.all([
+  const [expensesResult, cardsResult, categoriesResult] = await Promise.all([
     expensesQuery,
     cardsQuery,
+    // Para sumar las subcategorías en su madre.
+    supabase.from("categories").select("*").or(`user_id.eq.${user!.id},user_id.is.null`),
   ]);
 
   return (
     <StatsClient
-      expenses={(expensesResult.data ?? []) as Array<Expense & { category: Category | null }>}
+      expenses={rollUpToParent(
+        (expensesResult.data ?? []) as Array<Expense & { category: Category | null }>,
+        (categoriesResult.data ?? []) as Category[]
+      )}
       cards={cardsResult.data ?? []}
     />
   );

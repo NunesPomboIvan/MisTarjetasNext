@@ -41,7 +41,7 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetEntry } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { CategorySpendByMonth } from "@/lib/budget/categories";
+import type { CategorySpendByMonth, CategorySpendItem } from "@/lib/budget/categories";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
@@ -262,14 +262,14 @@ export function BudgetView({
         {/* Créditos: quién te debe este mes, con el detalle chico abajo. */}
         {creditsByDebtor.length === 0 ? (
           <AutoRow
-            href="/creditos"
+            href={`/creditos?m=${month}`}
             label="Créditos"
             subtitle="Automático · nadie te debe este mes"
             amount={0}
             sign="+"
           />
         ) : (
-          <PeopleGroup groups={creditsByDebtor} kind="credit" />
+          <PeopleGroup groups={creditsByDebtor} kind="credit" month={month} />
         )}
         <AddRow label="Agregar crédito" onClick={() => setNewCredit("credit")} />
       </BudgetSection>
@@ -289,14 +289,14 @@ export function BudgetView({
         {/* Deudas: a quién le debés este mes, con el detalle chico abajo. */}
         {debtsByPerson.length === 0 ? (
           <AutoRow
-            href="/deudas"
+            href={`/deudas?m=${month}`}
             label="Deudas"
             subtitle="Automático · no le debés a nadie este mes"
             amount={0}
             sign="−"
           />
         ) : (
-          <PeopleGroup groups={debtsByPerson} kind="debt" />
+          <PeopleGroup groups={debtsByPerson} kind="debt" month={month} />
         )}
         <AddRow label="Agregar deuda" onClick={() => setNewCredit("debt")} />
       </BudgetSection>
@@ -338,6 +338,11 @@ export function BudgetView({
         onSaveAmount={saveAmount}
         onSaveRate={saveRate}
         onClose={() => setEditing(null)}
+        items={
+          editing?.kind === "line" && editing.row.envelope && editing.row.line.category_id
+            ? (categorySpendByMonth?.[month]?.[editing.row.line.category_id]?.items ?? [])
+            : undefined
+        }
       />
 
       <NewCreditSheet
@@ -366,7 +371,15 @@ export function BudgetView({
  * Créditos (o deudas) del mes en un solo renglón con el total; al tocarlo se
  * despliega cada persona con su detalle.
  */
-function PeopleGroup({ groups, kind }: { groups: PersonGroup[]; kind: "credit" | "debt" }) {
+function PeopleGroup({
+  groups,
+  kind,
+  month,
+}: {
+  groups: PersonGroup[];
+  kind: "credit" | "debt";
+  month: string;
+}) {
   const [open, setOpen] = useState(false);
   const debt = kind === "debt";
   const total = groups.reduce((s, g) => s + g.total, 0);
@@ -409,6 +422,14 @@ function PeopleGroup({ groups, kind }: { groups: PersonGroup[]; kind: "credit" |
           {groups.map((g) => (
             <PersonRow key={g.debtor} group={g} kind={kind} />
           ))}
+          {/* La pantalla completa, abierta en el mismo mes. */}
+          <Link
+            href={`${debt ? "/deudas" : "/creditos"}?m=${month}`}
+            className="flex w-full items-center gap-2 px-4 py-2.5 text-[13px] font-medium text-primary transition-colors hover:bg-muted/50 active:bg-muted/80"
+          >
+            <span className="flex-1">{debt ? "Ver todas las deudas" : "Ver todos los créditos"}</span>
+            <ChevronRight className="h-4 w-4 flex-shrink-0" />
+          </Link>
         </div>
       )}
     </div>
@@ -716,7 +737,10 @@ function AmountSheet({
   onSaveAmount,
   onSaveRate,
   onClose,
+  items,
 }: {
+  /** Renglón con categoría: los consumos que lo componen este mes. */
+  items?: CategorySpendItem[];
   editing: Editing;
   monthLabel: string;
   customRate: number | null;
@@ -742,7 +766,10 @@ function AmountSheet({
       open={editing != null && editing.kind !== "add"}
       onOpenChange={(o) => !o && onClose()}
     >
-      <SheetContent side="bottom" className="rounded-t-3xl pb-[env(safe-area-inset-bottom)]">
+      <SheetContent
+        side="bottom"
+        className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+      >
         <SheetHeader>
           <SheetTitle>{row ? row.line.name : "Tipo de cambio"}</SheetTitle>
           <SheetDescription>
@@ -762,7 +789,8 @@ function AmountSheet({
             onChange={setValue}
             prefix={row?.line.currency === "USD" ? "u$s" : "$"}
             size="lg"
-            autoFocus
+            // Con la lista de consumos abajo, el teclado la taparía.
+            autoFocus={items == null}
           />
 
           {row ? (
@@ -791,6 +819,7 @@ function AmountSheet({
                     : "Volver al monto fijo"}
                 </Button>
               )}
+              {items && <SpendItems items={items} monthLabel={monthLabel} />}
             </>
           ) : (
             <>
@@ -815,6 +844,67 @@ function AmountSheet({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Los consumos que componen lo gastado en un renglón con categoría. */
+function SpendItems({ items, monthLabel }: { items: CategorySpendItem[]; monthLabel: string }) {
+  const sorted = [...items].sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date));
+  const total = items.reduce((s, i) => s + i.amount, 0);
+  return (
+    <div className="space-y-2 pt-2">
+      <div className="flex items-baseline justify-between px-1">
+        <p className="text-[13px] font-semibold text-foreground">Gastado en {monthLabel}</p>
+        <p className="text-[13px] font-semibold tabular-nums text-foreground">{fmtMoney(total)}</p>
+      </div>
+      {sorted.length === 0 ? (
+        <p className="rounded-2xl border border-border px-4 py-3 text-[12.5px] text-muted-foreground">
+          Todavía no hay consumos de esta categoría que venzan este mes.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-border [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+          {sorted.map((it, i) => {
+            const content = (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-medium text-foreground">
+                    {it.name}
+                  </span>
+                  <span className="block truncate text-[11.5px] text-muted-foreground">
+                    {it.type === "card"
+                      ? `${capitalize(formatDate(parseLocalDate(it.date), "d MMM"))} · ${it.detail}`
+                      : it.detail}
+                  </span>
+                </span>
+                <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-foreground">
+                  {fmtMoney(it.amount)}
+                </span>
+                {it.expenseId && (
+                  <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+                )}
+              </>
+            );
+            const cls = "flex w-full items-center gap-2 px-4 py-2.5";
+            return it.expenseId ? (
+              <Link
+                key={i}
+                href={`/expenses/${it.expenseId}`}
+                className={cn(cls, "transition-colors hover:bg-muted/50 active:bg-muted/80")}
+              >
+                {content}
+              </Link>
+            ) : (
+              <div key={i} className={cls}>
+                {content}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="px-1 text-[11px] text-muted-foreground">
+        Los consumos de tarjeta cuentan en el mes en que vence el resumen.
+      </p>
+    </div>
   );
 }
 

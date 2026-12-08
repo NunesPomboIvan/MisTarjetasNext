@@ -35,6 +35,7 @@ import type { Category, Card } from "@/lib/supabase/database.types";
 import { cn } from "@/lib/utils";
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
 import { MpCommissionsSection } from "./mp-commissions-section";
+import { childrenOf, rootCategories } from "@/lib/categories";
 import { SectionHeader } from "@/components/shared/section-header";
 
 const THEMES = [
@@ -168,12 +169,18 @@ export function SettingsClient({
   const [catEmoji, setCatEmoji] = useState("📦");
   const [catColors, setCatColors] = useState<{ bg: string; text: string }>(COLOR_PAIRS[7]);
   const [customColor, setCustomColor] = useState("#6366f1");
+  // Madre de la subcategoría que se está creando (null = categoría común).
+  const [newParent, setNewParent] = useState<Category | null>(null);
 
-  const userCategories = initialCategories.filter((c) => !c.is_preset);
-  const presetCategories = initialCategories.filter((c) => c.is_preset);
+  // Las subcategorías se muestran debajo de su madre, no en la lista suelta.
+  const roots = rootCategories(initialCategories);
+  const userCategories = roots.filter((c) => !c.is_preset);
+  const presetCategories = roots.filter((c) => c.is_preset);
   const isCustomColor = !COLOR_PAIRS.some((p) => p.bg === catColors.bg);
 
   function startEdit(cat: Category) {
+    setNewParent(null);
+    setShowNewCat(false);
     setEditingId(cat.id);
     setCatName(cat.name);
     setCatEmoji(cat.emoji);
@@ -181,9 +188,25 @@ export function SettingsClient({
     setCustomColor(cat.color_text);
   }
 
+  /** Nueva subcategoría: mismo form, con el emoji y el color de la madre. */
+  function startNewSub(parent: Category) {
+    setEditingId(null);
+    setNewParent(parent);
+    setShowNewCat(true);
+    setCatName("");
+    setCatEmoji(parent.emoji);
+    setCatColors({ bg: parent.color_bg, text: parent.color_text });
+    setCustomColor(parent.color_text);
+    // El form está arriba de la lista: llevarlo a la vista.
+    requestAnimationFrame(() =>
+      document.getElementById("cat-name")?.scrollIntoView({ behavior: "smooth", block: "center" })
+    );
+  }
+
   function cancelEdit() {
     setEditingId(null);
     setShowNewCat(false);
+    setNewParent(null);
     setCatName("");
     setCatEmoji("📦");
     setCatColors(COLOR_PAIRS[7]);
@@ -195,9 +218,11 @@ export function SettingsClient({
       const data = { name: catName.trim(), emoji: catEmoji, color_bg: catColors.bg, color_text: catColors.text };
       const result = editingId
         ? await updateCategory(editingId, data)
-        : await createCategory(data);
+        : await createCategory({ ...data, parent_id: newParent?.id ?? null });
       if (result.success) {
-        toast.success(editingId ? "Categoría actualizada" : "Categoría creada");
+        toast.success(
+          editingId ? "Categoría actualizada" : newParent ? "Subcategoría creada" : "Categoría creada"
+        );
         cancelEdit();
         router.refresh();
       } else {
@@ -218,17 +243,41 @@ export function SettingsClient({
     });
   }
 
+  /** Una categoría con sus subcategorías abajo y el botón para agregar una. */
+  function categoryTree(cat: Category) {
+    const subs = childrenOf(initialCategories, cat.id);
+    return (
+      <div key={cat.id} className="space-y-1.5">
+        {categoryRow(cat, subs.length)}
+        <div className="ml-4 space-y-1.5 border-l border-border pl-3">
+          {subs.map((sub) => categoryRow(sub, 0, true))}
+          <button
+            type="button"
+            onClick={() => startNewSub(cat)}
+            className="flex items-center gap-1 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:text-primary"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Subcategoría
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   /** Fila editable de categoría (sirve para propias y predefinidas) */
-  function categoryRow(cat: Category) {
+  function categoryRow(cat: Category, subCount = 0, isSub = false) {
     return (
       <div key={cat.id} className="flex items-center gap-2">
         <span
-          className="flex h-8 w-8 items-center justify-center rounded-xl text-base"
+          className={cn(
+            "flex items-center justify-center rounded-xl",
+            isSub ? "h-7 w-7 text-sm" : "h-8 w-8 text-base"
+          )}
           style={{ backgroundColor: cat.color_bg }}
         >
           {cat.emoji}
         </span>
-        <span className="flex-1 text-sm font-medium">{cat.name}</span>
+        <span className={cn("flex-1 text-sm", isSub ? "text-foreground/90" : "font-medium")}>{cat.name}</span>
         <Button
           size="icon"
           variant="ghost"
@@ -247,9 +296,11 @@ export function SettingsClient({
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>¿Eliminar categoría?</AlertDialogTitle>
+              <AlertDialogTitle>{isSub ? "¿Eliminar subcategoría?" : "¿Eliminar categoría?"}</AlertDialogTitle>
               <AlertDialogDescription>
-                Los consumos que usaban &quot;{cat.name}&quot; quedarán sin categoría.
+                {subCount > 0
+                  ? `También se eliminan sus ${subCount} subcategoría${subCount === 1 ? "" : "s"}. Los consumos que usaban "${cat.name}" o sus subcategorías quedarán sin categoría.`
+                  : <>Los consumos que usaban &quot;{cat.name}&quot; quedarán sin categoría.</>}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -463,7 +514,7 @@ export function SettingsClient({
       <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">Mis categorías</h2>
-          <Button size="sm" variant="outline" onClick={() => { setShowNewCat(true); setEditingId(null); }}>
+          <Button size="sm" variant="outline" onClick={() => { cancelEdit(); setShowNewCat(true); }}>
             <Plus className="mr-1 h-4 w-4" /> Nueva
           </Button>
         </div>
@@ -471,11 +522,16 @@ export function SettingsClient({
         {/* Form nueva/editar */}
         {(showNewCat || editingId) && (
           <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+            {newParent && (
+              <p className="text-xs font-medium text-muted-foreground">
+                Nueva subcategoría de {newParent.emoji} {newParent.name}
+              </p>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="cat-name" required>Nombre</Label>
               <Input
                 id="cat-name"
-                placeholder="Nombre de la categoría"
+                placeholder={newParent ? "Ej. Combustible" : "Nombre de la categoría"}
                 value={catName}
                 onChange={(e) => setCatName(e.target.value)}
                 autoFocus
@@ -581,13 +637,13 @@ export function SettingsClient({
         {userCategories.length === 0 && !showNewCat ? (
           <p className="text-sm text-muted-foreground">No tenés categorías personalizadas</p>
         ) : (
-          <div className="space-y-2">{userCategories.map(categoryRow)}</div>
+          <div className="space-y-3">{userCategories.map(categoryTree)}</div>
         )}
 
         <Separator />
         <p className="text-xs text-muted-foreground">Categorías predefinidas</p>
         {presetCategories.length > 0 && (
-          <div className="space-y-2">{presetCategories.map(categoryRow)}</div>
+          <div className="space-y-3">{presetCategories.map(categoryTree)}</div>
         )}
       </section>
 

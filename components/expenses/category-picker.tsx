@@ -15,6 +15,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Category } from "@/lib/supabase/database.types";
+import { rootCategories, rootIdMap } from "@/lib/categories";
+import { SubcategoryChips } from "./subcategory-chips";
 
 const EMOJI_OPTIONS = ["🛒","🍔","🚗","💊","🎬","👕","⚡","✈️","💻","📦","🏠","🐾","🎮","📚","🍷","💈","🏋️","🎁"];
 
@@ -48,11 +50,12 @@ export function CategoryPicker({ categories, value, onChange }: CategoryPickerPr
   const [newEmoji, setNewEmoji] = useState("📦");
   const [newColors, setNewColors] = useState(COLOR_PAIRS[7]);
 
-  const presets = categories.filter((c) => c.is_preset);
-  const custom = [
-    ...categories.filter((c) => !c.is_preset),
-    ...extras.filter((e) => !categories.some((c) => c.id === e.id)),
-  ];
+  // Sólo las madres: las subcategorías aparecen abajo al elegir una.
+  const all = [...categories, ...extras.filter((e) => !categories.some((c) => c.id === e.id))];
+  const roots = rootCategories(all);
+  const presets = roots.filter((c) => c.is_preset);
+  const custom = roots.filter((c) => !c.is_preset);
+  const selectedRootId = value ? (rootIdMap(all).get(value) ?? value) : null;
 
   function openDialog() {
     setNewName("");
@@ -85,7 +88,7 @@ export function CategoryPicker({ categories, value, onChange }: CategoryPickerPr
   }
 
   function renderCategory(cat: Category) {
-    const isSelected = value === cat.id;
+    const isSelected = selectedRootId === cat.id;
     return (
       <button
         key={cat.id}
@@ -111,6 +114,8 @@ export function CategoryPicker({ categories, value, onChange }: CategoryPickerPr
       <div className="flex flex-wrap gap-2">
         {presets.map(renderCategory)}
       </div>
+
+      <SubcategoryChips categories={all} value={value} onChange={onChange} />
 
       {/* Categorías personalizadas + botón nueva */}
       <div className="space-y-2">

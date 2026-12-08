@@ -112,7 +112,14 @@ export function CardExpenseSearchList({ cardId, items, actions, compactSelectTog
       if (comercio && !desc.includes(comercio)) return false;
 
       // Categoría.
-      if (filters.categoryId && it.expense.category?.id !== filters.categoryId) return false;
+      // Categoría (una madre incluye sus subcategorías).
+      const cat = it.expense.category;
+      if (
+        filters.categoryId &&
+        cat?.id !== filters.categoryId &&
+        (cat?.parent_id ?? null) !== filters.categoryId
+      )
+        return false;
 
       // Solo consumos fijos.
       if (filters.soloFijos && !it.expense.recurring) return false;

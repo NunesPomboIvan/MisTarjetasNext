@@ -18,6 +18,7 @@ import type {
   Bill,
   BudgetLine,
   Card,
+  Category,
   Credit,
   CreditPayment,
   Expense,
@@ -87,6 +88,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: bills },
     { data: billPayments },
     { data: paidPeriods },
+    { data: categories },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
@@ -110,6 +112,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       .select("card_id, period_key")
       .eq("user_id", userId)
       .eq("paid", true),
+    // Para sumar las subcategorías al renglón de su madre.
+    supabase.from("categories").select("*").or(`user_id.eq.${userId},user_id.is.null`),
   ]);
 
   const header = (
@@ -191,6 +195,12 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     bills: (bills ?? []) as Bill[],
     payments: (billPayments ?? []) as BillPaymentRow[],
     months: Array.from({ length: 73 }, (_, i) => shiftMonthKey(today, i - 36)),
+    // Sin la migración 0024 no hay subcategorías: el mapa queda vacío.
+    parentOf: new Map(
+      ((categories ?? []) as Category[])
+        .filter((c) => c.parent_id)
+        .map((c) => [c.id, c.parent_id!] as const)
+    ),
   });
 
   // Sin ?m=, abre en el mes actual; si ya se pagó todo lo que vence en él,

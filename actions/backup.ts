@@ -347,6 +347,63 @@ export async function importExpensesCsv(
   return { success: true, imported, skipped };
 }
 
+/**
+ * Restaura las categorías propias del backup: primero las madres y después
+ * las subcategorías, con `parent_id` pasado de los ids viejos a los nuevos.
+ * Las que ya existen (mismo nombre dentro de la misma madre) se saltean.
+ */
+async function importCategories(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  rows: Array<Record<string, unknown>>
+) {
+  const { data: existing } = await supabase
+    .from("categories")
+    .select("*")
+    .or(`user_id.eq.${userId},user_id.is.null`);
+  const current = (existing ?? []) as Array<{ id: string; name: string; parent_id?: string | null }>;
+  const key = (name: string, parentId: string | null) => `${parentId ?? ""}:${name.trim().toLowerCase()}`;
+  const idByKey = new Map(current.map((c) => [key(c.name, c.parent_id ?? null), c.id]));
+  // id viejo (del backup) → id actual.
+  const newId = new Map<string, string>();
+
+  const roots = rows.filter((c) => !c.parent_id);
+  const children = rows.filter((c) => !!c.parent_id);
+
+  for (const group of [roots, children]) {
+    for (const c of group) {
+      const oldParent = (c.parent_id as string | null | undefined) ?? null;
+      // La madre: la restaurada recién, o la que ya existía con ese id.
+      const parentId = oldParent ? (newId.get(oldParent) ?? (current.some((x) => x.id === oldParent) ? oldParent : null)) : null;
+      if (oldParent && !parentId) continue; // madre perdida: se saltea
+      const name = String(c.name ?? "");
+      const found = idByKey.get(key(name, parentId));
+      if (found) {
+        if (c.id) newId.set(String(c.id), found);
+        continue;
+      }
+      const { id: _oldId, parent_id: _oldParent, ...fields } = c;
+      void _oldId;
+      void _oldParent;
+      const { data } = await supabase
+        .from("categories")
+        .insert({
+          ...fields,
+          ...(parentId ? { parent_id: parentId } : {}),
+          user_id: userId,
+          is_preset: false,
+        } as never)
+        .select("id")
+        .single();
+      if (data) {
+        const id = (data as { id: string }).id;
+        idByKey.set(key(name, parentId), id);
+        if (c.id) newId.set(String(c.id), id);
+      }
+    }
+  }
+}
+
 /** Importa datos desde un JSON de backup */
 export async function importData(backup: BackupData): Promise<ActionResult> {
   const supabase = await createClient();
@@ -361,13 +418,7 @@ export async function importData(backup: BackupData): Promise<ActionResult> {
     // Insertar en orden para respetar foreign keys
     // Primero categorías custom, luego tarjetas, luego consumos
     if (backup.categories?.length) {
-      const cats = (backup.categories as Array<Record<string, unknown>>).map((c) => ({
-        ...c,
-        user_id: user.id,
-        id: undefined, // dejar que Postgres genere nuevo ID
-      }));
-      // Ignorar duplicados
-      await supabase.from("categories").upsert(cats as never, { onConflict: "user_id,name", ignoreDuplicates: true });
+      await importCategories(supabase, user.id, backup.categories as Array<Record<string, unknown>>);
     }
 
     if (backup.cards?.length) {

@@ -7,6 +7,8 @@ import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { MovimientosFilters } from "@/components/expenses/movimientos-filters";
 import { LiveSearch } from "@/components/expenses/live-search";
 import type { ExpenseWithAll, Card, Category } from "@/lib/supabase/database.types";
+import { categoryFilterOptions } from "@/lib/categories";
+import { categoryFilterIds } from "@/lib/category-filter";
 
 export const metadata = { title: "Movimientos" };
 
@@ -48,7 +50,9 @@ export default async function ExpensesPage({
 
   if (titularCardIds) query = query.in("card_id", titularCardIds);
   if (filters.card_id) query = query.eq("card_id", filters.card_id);
-  if (filters.category_id) query = query.eq("category_id", filters.category_id);
+  if (filters.category_id) {
+    query = query.in("category_id", await categoryFilterIds(supabase, filters.category_id));
+  }
   if (filters.date_from) query = query.gte("expense_date", filters.date_from);
   if (filters.date_to) query = query.lte("expense_date", filters.date_to);
   if (filters.cuotas === "multi") query = query.gt("installments", 1);
@@ -82,7 +86,7 @@ export default async function ExpensesPage({
             .order("name")),
       supabase
         .from("categories")
-        .select("id, name, emoji")
+        .select("*")
         .or(`user_id.eq.${user!.id},user_id.is.null`)
         .order("is_preset", { ascending: false })
         .order("name"),
@@ -105,7 +109,7 @@ export default async function ExpensesPage({
   >[];
   const filterCategories = (categoriesResult.data ?? []) as Pick<
     Category,
-    "id" | "name" | "emoji"
+    "id" | "name" | "emoji" | "parent_id"
   >[];
 
   return (
@@ -121,10 +125,7 @@ export default async function ExpensesPage({
               id: c.id,
               label: `${c.name} ····${c.last_four}`,
             }))}
-            categories={filterCategories.map((c) => ({
-              id: c.id,
-              label: `${c.emoji ?? ""} ${c.name}`.trim(),
-            }))}
+            categories={categoryFilterOptions(filterCategories)}
           />
         </div>
       </StickyPageHeader>
