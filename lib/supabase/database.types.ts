@@ -565,6 +565,10 @@ export interface Database {
           kind: CreditKind;
           /** Sin fecha de pago establecida. */
           undated: boolean;
+          /** Titular dueño (migración 0026; sin ella no viene). */
+          titular_id?: string | null;
+          /** La persona es otro titular: lo ve al revés (0026). */
+          counterpart_titular_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -584,6 +588,8 @@ export interface Database {
           end_month?: string | null;
           kind?: CreditKind;
           undated?: boolean;
+          titular_id?: string | null;
+          counterpart_titular_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -596,6 +602,8 @@ export interface Database {
           collected_date?: string | null;
           end_month?: string | null;
           undated?: boolean;
+          titular_id?: string | null;
+          counterpart_titular_id?: string | null;
         };
         Relationships: [];
       };

@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: PersonPageProps) {
 
 export default async function CreditPersonPage({ params }: PersonPageProps) {
   const debtor = decodeName((await params).persona);
-  const { occurrences, debtors, rate, currentMonth } = await loadCreditOccurrences();
+  const { occurrences, debtors, rate, currentMonth, otherTitulares } = await loadCreditOccurrences();
 
   return (
     <div className="space-y-5">
@@ -30,6 +30,7 @@ export default async function CreditPersonPage({ params }: PersonPageProps) {
         debtor={debtor}
         occurrences={occurrences.filter((o) => o.credit.debtor.trim() === debtor)}
         debtors={debtors}
+        otherTitulares={otherTitulares}
         rate={rate}
         currentMonth={currentMonth}
       />

@@ -12,7 +12,7 @@ import {
 } from "@/actions/budget";
 import { createCredit, type CreditInput } from "@/actions/credits";
 import { AmountInput } from "@/components/expenses/amount-input";
-import { NewCreditSheet } from "@/components/credits/credits-view";
+import { NewCreditSheet, type OtherTitular } from "@/components/credits/credits-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -62,6 +62,8 @@ interface BudgetViewProps {
   /** TC propio de cada mes que lo tenga. */
   rateByMonth: Record<string, number>;
   globalRate: number | null;
+  /** Los otros titulares: se pueden elegir al cargar un crédito / deuda. */
+  otherTitulares?: OtherTitular[];
 }
 
 type Editing =
@@ -91,6 +93,7 @@ export function BudgetView({
   categorySpendByMonth,
   rateByMonth: serverRates,
   globalRate,
+  otherTitulares,
 }: BudgetViewProps) {
   const server = useMemo<BudgetData>(
     () => ({
@@ -349,6 +352,7 @@ export function BudgetView({
         open={newCredit != null}
         debtors={peopleOf(newCredit ?? "credit")}
         month={month}
+        otherTitulares={otherTitulares}
         onCreate={saveCredit}
         onClose={() => setNewCredit(null)}
       />

@@ -4,7 +4,7 @@ import { createContext, useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import Link from "next/link";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Minus, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,
   deleteCredit,
@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
 import { splitInstallments, validateCreditInput } from "@/lib/credits/validate";
+import type { TitularCredit } from "@/lib/credits/titular";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
@@ -119,6 +120,11 @@ const COPY = {
 
 const KindContext = createContext<CreditKind>("credit");
 const useKind = () => useContext(KindContext);
+
+/** Los otros titulares: se pueden elegir como persona (quedan enlazados). */
+export type OtherTitular = { id: string; name: string };
+const TitularesContext = createContext<OtherTitular[]>([]);
+const TITULAR = "__titular__:";
 const useCopy = () => COPY[useKind()];
 
 /** Link al detalle de una persona. */
@@ -196,6 +202,7 @@ interface CreditsPeopleViewProps {
   /** Mes que se muestra al entrar (?m= o el actual). */
   initialMonth: string;
   kind?: CreditKind;
+  otherTitulares?: OtherTitular[];
 }
 
 /**
@@ -203,10 +210,12 @@ interface CreditsPeopleViewProps {
  * con quién te debe ese mes y cada cobro para marcar; abajo, todas las
  * personas con lo que te deben en total.
  */
-export function CreditsPeopleView({ kind = "credit", ...props }: CreditsPeopleViewProps) {
+export function CreditsPeopleView({ kind = "credit", otherTitulares = [], ...props }: CreditsPeopleViewProps) {
   return (
     <KindContext.Provider value={kind}>
-      <PeopleView {...props} />
+      <TitularesContext.Provider value={otherTitulares}>
+        <PeopleView {...props} />
+      </TitularesContext.Provider>
     </KindContext.Provider>
   );
 }
@@ -216,7 +225,7 @@ function PeopleView({
   rate,
   currentMonth,
   initialMonth,
-}: Omit<CreditsPeopleViewProps, "kind">) {
+}: Omit<CreditsPeopleViewProps, "kind" | "otherTitulares">) {
   const copy = useCopy();
   const router = useRouter();
   const [editing, setEditing] = useState<Editing>(null);
@@ -486,13 +495,16 @@ interface CreditsPersonViewProps {
   rate: number | null;
   currentMonth: string;
   kind?: CreditKind;
+  otherTitulares?: OtherTitular[];
 }
 
 /** Detalle de una persona: sus créditos, cobrar y cargar nuevos. */
-export function CreditsPersonView({ kind = "credit", ...props }: CreditsPersonViewProps) {
+export function CreditsPersonView({ kind = "credit", otherTitulares = [], ...props }: CreditsPersonViewProps) {
   return (
     <KindContext.Provider value={kind}>
-      <PersonView {...props} />
+      <TitularesContext.Provider value={otherTitulares}>
+        <PersonView {...props} />
+      </TitularesContext.Provider>
     </KindContext.Provider>
   );
 }
@@ -503,7 +515,7 @@ function PersonView({
   debtors,
   rate,
   currentMonth,
-}: Omit<CreditsPersonViewProps, "kind">) {
+}: Omit<CreditsPersonViewProps, "kind" | "otherTitulares">) {
   const kind = useKind();
   const copy = COPY[kind];
   const router = useRouter();
@@ -672,6 +684,8 @@ function CreditRow({
   }
 
   const detail = [
+    // Enlazado con otro titular: lo ve en sus créditos / deudas.
+    (c as TitularCredit).linked ? "Titular enlazado" : null,
     c.description,
     c.installments ? `Cuota ${c.installment}/${c.installments}` : null,
     c.recurring ? "Mensual" : null,
@@ -757,9 +771,11 @@ export function NewCreditSheet({
   month,
   onCreate,
   onClose,
+  otherTitulares = [],
 }: {
   kind: CreditKind;
   open: boolean;
+  otherTitulares?: OtherTitular[];
   /** Personas ya cargadas, para el desplegable. */
   debtors: string[];
   /** Mes en que cae por defecto. */
@@ -773,14 +789,16 @@ export function NewCreditSheet({
 }) {
   return (
     <KindContext.Provider value={kind}>
-      <CreditSheet
-        key={open ? `new-${kind}-${month}` : "none"}
-        editing={open ? { credit: null } : null}
-        debtors={debtors}
-        currentMonth={month}
-        onCreate={onCreate}
-        onClose={onClose}
-      />
+      <TitularesContext.Provider value={otherTitulares}>
+        <CreditSheet
+          key={open ? `new-${kind}-${month}` : "none"}
+          editing={open ? { credit: null } : null}
+          debtors={debtors}
+          currentMonth={month}
+          onCreate={onCreate}
+          onClose={onClose}
+        />
+      </TitularesContext.Provider>
     </KindContext.Provider>
   );
 }
@@ -811,7 +829,14 @@ function CreditSheet({
   const [pending, startTransition] = useTransition();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const credit = editing?.credit ?? null;
+  const otherTitulares = useContext(TitularesContext);
+  // Crédito enlazado con otro titular: la persona no se cambia.
+  const linked = (credit as TitularCredit | null)?.linked === true;
+  const defaultTitular = credit
+    ? undefined
+    : otherTitulares.find((t) => t.name === (defaultDebtor ?? "").trim());
   const [form, setForm] = useState<CreditInput>({
+    counterpartTitularId: defaultTitular?.id ?? null,
     debtor: credit?.debtor ?? defaultDebtor ?? "",
     description: credit?.description ?? "",
     amount: credit ? Number(credit.amount) : 0,
@@ -822,14 +847,19 @@ function CreditSheet({
   });
   const set = (patch: Partial<CreditInput>) => setForm((f) => ({ ...f, ...patch }));
   // Personas para el desplegable (sin repetir, en orden alfabético).
-  const people = [...new Set(debtors.map((d) => d.trim()).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, "es")
-  );
+  // Los titulares van aparte, arriba (si ya hay créditos con ellos, sus
+  // nombres no se repiten como persona suelta).
+  const titularNames = new Set(otherTitulares.map((t) => t.name));
+  const people = [...new Set(debtors.map((d) => d.trim()).filter(Boolean))]
+    .filter((p) => credit != null || !titularNames.has(p))
+    .sort((a, b) => a.localeCompare(b, "es"));
   // Escribiendo una persona nueva (si todavía no hay ninguna, directamente).
   const [adding, setAdding] = useState(
-    editing?.newPerson === true ||
-      people.length === 0 ||
-      (form.debtor.trim() !== "" && !people.includes(form.debtor.trim()))
+    !linked &&
+      !defaultTitular &&
+      (editing?.newPerson === true ||
+        (people.length === 0 && otherTitulares.length === 0) ||
+        (form.debtor.trim() !== "" && !people.includes(form.debtor.trim())))
   );
   // Cómo se cobra (sólo al crear): una vez, en cuotas, todos los meses o
   // (deudas) sin fecha de pago.
@@ -914,7 +944,13 @@ function CreditSheet({
           <div className="space-y-4 px-4 pb-4">
             <div className="space-y-1.5">
               <Label htmlFor="credit-debtor">{copy.who}</Label>
-              {adding ? (
+              {linked ? (
+                <div className="flex h-10 items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-[14px]">
+                  <Link2 className="h-4 w-4 flex-shrink-0 text-primary" />
+                  <span className="truncate font-medium text-foreground">{form.debtor}</span>
+                  <span className="ml-auto flex-shrink-0 text-[11.5px] text-muted-foreground">Titular enlazado</span>
+                </div>
+              ) : adding ? (
                 <>
                   <Input
                     id="credit-debtor"
@@ -931,7 +967,10 @@ function CreditSheet({
                       className="text-[12px] font-medium text-primary"
                       onClick={() => {
                         setAdding(false);
-                        set({ debtor: people.includes(credit?.debtor.trim() ?? "") ? credit!.debtor.trim() : "" });
+                        set({
+                          debtor: people.includes(credit?.debtor.trim() ?? "") ? credit!.debtor.trim() : "",
+                          counterpartTitularId: null,
+                        });
                       }}
                     >
                       Elegir de la lista
@@ -940,18 +979,37 @@ function CreditSheet({
                 </>
               ) : (
                 <Select
-                  value={form.debtor.trim() || null}
+                  value={
+                    form.counterpartTitularId
+                      ? TITULAR + form.counterpartTitularId
+                      : form.debtor.trim() || null
+                  }
                   onValueChange={(v) => {
                     if (v === NEW_PERSON) {
                       setAdding(true);
-                      set({ debtor: "" });
-                    } else if (typeof v === "string") set({ debtor: v });
+                      set({ debtor: "", counterpartTitularId: null });
+                    } else if (typeof v === "string" && v.startsWith(TITULAR)) {
+                      const t = otherTitulares.find((x) => TITULAR + x.id === v);
+                      if (t) set({ debtor: t.name, counterpartTitularId: t.id });
+                    } else if (typeof v === "string") set({ debtor: v, counterpartTitularId: null });
                   }}
                 >
                   <SelectTrigger id="credit-debtor" className="h-10 w-full text-[14px]">
-                    <SelectValue placeholder="Elegí una persona" />
+                    <SelectValue placeholder="Elegí una persona">
+                      {form.debtor.trim() || undefined}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
+                    {/* Al crear: otro titular queda enlazado (lo ve al revés). */}
+                    {!credit &&
+                      otherTitulares.map((t) => (
+                        <SelectItem key={t.id} value={TITULAR + t.id}>
+                          <Link2 className="h-4 w-4 text-primary" />
+                          {t.name}
+                          <span className="text-[11px] text-muted-foreground">titular</span>
+                        </SelectItem>
+                      ))}
+                    {!credit && otherTitulares.length > 0 && people.length > 0 && <SelectSeparator />}
                     {people.map((p) => (
                       <SelectItem key={p} value={p}>
                         {p}

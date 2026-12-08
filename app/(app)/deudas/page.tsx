@@ -12,7 +12,7 @@ interface DeudasPageProps {
 /** Plata que le debés a otros: la misma pantalla que Créditos, al revés. */
 export default async function DeudasPage({ searchParams }: DeudasPageProps) {
   const { m } = await searchParams;
-  const { error, occurrences, rate, currentMonth } = await loadCreditOccurrences(36, "debt");
+  const { error, occurrences, rate, currentMonth, otherTitulares } = await loadCreditOccurrences(36, "debt");
 
   return (
     <div className="space-y-5">
@@ -25,6 +25,7 @@ export default async function DeudasPage({ searchParams }: DeudasPageProps) {
         <CreditsPeopleView
           kind="debt"
           occurrences={occurrences}
+          otherTitulares={otherTitulares}
           rate={rate}
           currentMonth={currentMonth}
           initialMonth={isMonthKey(m) ? m : currentMonth}

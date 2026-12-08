@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { SlidersHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { getActiveTitularId } from "@/lib/titulares/server";
+import { resolveTitulares } from "@/lib/titulares/server";
+import { creditsForTitular } from "@/lib/credits/titular";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { computeDuesByMonth, computeMonthlyTotals, shiftMonthKey } from "@/lib/vencimientos";
 import { expandCredits } from "@/lib/credits/expand";
@@ -67,7 +68,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     data: { user },
   } = await supabase.auth.getUser();
   const userId = user!.id;
-  const activeTitularId = await getActiveTitularId();
+  const { titulares, activeId: activeTitularId } = await resolveTitulares();
 
   let cardsQuery = supabase.from("cards").select("*").eq("user_id", userId).eq("archived", false);
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
@@ -166,7 +167,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   // Créditos por mes (los mensuales, desplegados 3 años para cada lado).
   const today = formatDate(nowInArgentina(), "yyyy-MM");
   const budgetCredits: BudgetCredit[] = expandCredits(
-    (credits ?? []) as Credit[],
+    creditsForTitular((credits ?? []) as Credit[], titulares, activeTitularId),
     (creditPayments ?? []) as Pick<CreditPayment, "credit_id" | "month" | "collected_date">[],
     shiftMonthKey(today, -36),
     shiftMonthKey(today, 36),
@@ -247,6 +248,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         categorySpendByMonth={categorySpendByMonth}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
+        otherTitulares={titulares
+          .filter((t) => t.id !== activeTitularId)
+          .map((t) => ({ id: t.id, name: t.name.trim() }))}
       />
     </div>
   );

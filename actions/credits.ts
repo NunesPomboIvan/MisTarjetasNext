@@ -6,6 +6,7 @@ import { isMonthKey } from "@/lib/budget/calculate";
 import { validateCreditInput } from "@/lib/credits/validate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
+import { resolveTitulares } from "@/lib/titulares/server";
 import type { Currency } from "@/lib/supabase/database.types";
 
 export type CreditResult = { success: true } | { success: false; error: string };
@@ -33,6 +34,11 @@ export interface CreditInput {
   kind?: "credit" | "debt";
   /** Sin fecha de pago (sólo única vez). Al editar, sólo si viene. */
   undated?: boolean;
+  /**
+   * Sólo al crear: la persona es otro titular (queda enlazado: ese titular
+   * lo ve al revés en sus créditos / deudas).
+   */
+  counterpartTitularId?: string | null;
 }
 
 async function getUserClient() {
@@ -55,6 +61,41 @@ function done(error: { message: string } | null): CreditResult {
 // Compartida con el cliente (alta optimista desde el presupuesto).
 const validate = validateCreditInput;
 
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Titular dueño y contraparte para un alta (migración 0026). Sin la
+ * migración no se manda nada, así el resto sigue andando.
+ */
+async function titularFields(
+  supabase: Supabase,
+  input: CreditInput
+): Promise<{ fields: { titular_id?: string; counterpart_titular_id?: string }; debtor: string } | { error: string }> {
+  const debtor = input.debtor.trim();
+  const { error: noColumn } = await supabase.from("credits").select("titular_id").limit(1);
+  if (noColumn) {
+    if (input.counterpartTitularId) return { error: "Falta aplicar la migración 0026_creditos_por_titular.sql" };
+    return { fields: {}, debtor };
+  }
+  const { titulares, activeId } = await resolveTitulares();
+  if (!activeId) return { fields: {}, debtor };
+  if (!input.counterpartTitularId) return { fields: { titular_id: activeId }, debtor };
+
+  const other = titulares.find((t) => t.id === input.counterpartTitularId);
+  if (!other || other.id === activeId) return { error: "Titular inválido" };
+  // El nombre lo pone el titular (así el dueño lo ve con ese nombre).
+  return {
+    fields: { titular_id: activeId, counterpart_titular_id: other.id },
+    debtor: other.name.trim(),
+  };
+}
+
+/** ¿Enlazado con otro titular? Ahí la persona no se cambia desde acá. */
+async function isLinked(supabase: Supabase, id: string, userId: string) {
+  const { data } = await supabase.from("credits").select("*").eq("id", id).eq("user_id", userId).maybeSingle();
+  return data?.counterpart_titular_id != null;
+}
+
 /** Crea el crédito; con N cuotas genera una fila por mes consecutivo. */
 export async function createCredit(input: CreditInput): Promise<CreditResult> {
   const invalid = validate(input);
@@ -62,10 +103,14 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
+  const titular = await titularFields(supabase, input);
+  if ("error" in titular) return { success: false, error: titular.error };
+
   if (input.recurring) {
     const { error } = await supabase.from("credits").insert({
       user_id: userId,
-      debtor: input.debtor.trim(),
+      ...titular.fields,
+      debtor: titular.debtor,
       description: input.description.trim() || null,
       amount: input.amount,
       currency: input.currency,
@@ -83,7 +128,8 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
   const groupId = n > 1 ? crypto.randomUUID() : null;
   const rows = Array.from({ length: n }, (_, i) => ({
     user_id: userId,
-    debtor: input.debtor.trim(),
+    ...titular.fields,
+    debtor: titular.debtor,
     description: input.description.trim() || null,
     amount: input.amounts?.[i] ?? input.amount,
     currency: input.currency,
@@ -108,10 +154,12 @@ export async function updateCredit(id: string, input: CreditInput): Promise<Cred
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
+  const linked = await isLinked(supabase, id, userId);
   const { error } = await supabase
     .from("credits")
     .update({
-      debtor: input.debtor.trim(),
+      // Enlazado con otro titular: cada lado ve su propio nombre.
+      ...(linked ? {} : { debtor: input.debtor.trim() }),
       description: input.description.trim() || null,
       amount: input.amount,
       currency: input.currency,
@@ -136,7 +184,7 @@ export async function updateCreditGroup(id: string, input: CreditInput): Promise
 
   const { data: current } = await supabase
     .from("credits")
-    .select("group_id, month")
+    .select("*")
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
@@ -155,7 +203,8 @@ export async function updateCreditGroup(id: string, input: CreditInput): Promise
 
   const delta = monthDiff(current.month, input.month);
   const common = {
-    debtor: input.debtor.trim(),
+    // Enlazado con otro titular: cada lado ve su propio nombre.
+    ...(current.counterpart_titular_id != null ? {} : { debtor: input.debtor.trim() }),
     description: input.description.trim() || null,
     currency: input.currency,
   };

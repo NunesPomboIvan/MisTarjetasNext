@@ -29,7 +29,8 @@ import { getCurrentPeriod, getNextPayment, parseLocalDate } from "@/lib/periods/
 import { capitalize, cn, formatDate, nowInArgentina } from "@/lib/utils";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { billsForMonth } from "@/lib/bills";
-import type { Bill, Card, Expense, Loan, LoanInstallment } from "@/lib/supabase/database.types";
+import { creditsForTitular } from "@/lib/credits/titular";
+import type { Bill, Card, Credit, Expense, Loan, LoanInstallment, Titular } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Cuenta" };
 
@@ -53,7 +54,10 @@ function inDays(days: number): string {
  * y cantidad de préstamos. Mismos criterios que /pagos y /cierres, filtrado
  * por el titular activo.
  */
-async function getRowValues(activeTitularId: string | null | undefined) {
+async function getRowValues(
+  activeTitularId: string | null | undefined,
+  titulares: Pick<Titular, "id" | "name">[]
+) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -102,6 +106,8 @@ async function getRowValues(activeTitularId: string | null | undefined) {
       supabase.from("bill_payments").select("bill_id, month, paid_date").eq("user_id", user.id),
     ]);
 
+  // Créditos / deudas del titular activo (y los enlazados con él).
+  const titularCredits = creditsForTitular((credits ?? []) as Credit[], titulares, activeTitularId ?? null);
   const allCards = (cards ?? []) as Card[];
   const allExpenses = (expenses ?? []) as Expense[];
   const allLoans = (loans ?? []) as Loan[];
@@ -164,8 +170,8 @@ async function getRowValues(activeTitularId: string | null | undefined) {
     close: toValue(nextClose),
     loans: allLoans.length > 0 ? { text: String(allLoans.length) } : undefined,
     // Cantidad de personas que deben plata.
-    credits: peopleCount(credits, "credit"),
-    debts: peopleCount(credits, "debt"),
+    credits: peopleCount(titularCredits, "credit"),
+    debts: peopleCount(titularCredits, "debt"),
   };
 }
 
@@ -178,14 +184,14 @@ function peopleCount(rows: { debtor: string; kind?: string }[] | null, kind: "cr
 export default async function MorePage() {
   // Mismo origen que el saludo del inicio: el titular activo. Si no hay
   // titular cargado, caemos al nombre/inicial derivados del email (o "Usuario").
-  const { active } = await resolveTitulares();
+  const { active, titulares } = await resolveTitulares();
   const titularName = active?.name?.trim();
   const displayName = titularName ? capitalize(titularName) : null;
   const displayInitial = displayName
     ? displayName.charAt(0).toUpperCase()
     : null;
 
-  const values = await getRowValues(active?.id);
+  const values = await getRowValues(active?.id, titulares);
 
   return (
     <div className="space-y-5">
