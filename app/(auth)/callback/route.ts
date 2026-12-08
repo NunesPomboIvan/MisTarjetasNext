@@ -1,6 +1,6 @@
-import type { NextRequest } from "next/server";
-import { handleAuthCallback } from "@/lib/auth/callback";
+import { NextResponse, type NextRequest } from "next/server";
 
 export function GET(request: NextRequest) {
-  return handleAuthCallback(request);
+  const { origin } = new URL(request.url);
+  return NextResponse.redirect(`${origin}/`);
 }
