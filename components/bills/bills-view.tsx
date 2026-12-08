@@ -379,16 +379,18 @@ function DueSection({ title, children }: { title: string; children: React.ReactN
   );
 }
 
-/** "Vence hoy", "Vence mañana", "Vence en 3 días", "Venció hace 2 días"… */
+/** Corto: "12/12 · faltan 4 días", "12/12 · hoy", "12/12 · hace 2 días". */
 function dueLabel(dueDateKey: string, today: string): { text: string; overdue: boolean; soon: boolean } {
   const days = differenceInCalendarDays(parseLocalDate(dueDateKey), parseLocalDate(today));
   const date = formatDate(parseLocalDate(dueDateKey), "dd/MM");
   if (days < 0)
-    return { text: `Venció el ${date} · hace ${-days} día${days === -1 ? "" : "s"}`, overdue: true, soon: false };
-  if (days === 0) return { text: "Vence hoy", overdue: false, soon: true };
-  if (days === 1) return { text: "Vence mañana", overdue: false, soon: true };
-  if (days <= 5) return { text: `Vence el ${date} · en ${days} días`, overdue: false, soon: true };
-  return { text: `Vence el ${date}`, overdue: false, soon: false };
+    return { text: `${date} · hace ${-days} día${days === -1 ? "" : "s"}`, overdue: true, soon: false };
+  if (days === 0) return { text: `${date} · hoy`, overdue: false, soon: true };
+  return {
+    text: `${date} · ${days === 1 ? "falta 1 día" : `faltan ${days} días`}`,
+    overdue: false,
+    soon: days <= 5,
+  };
 }
 
 function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit: () => void }) {
@@ -410,9 +412,7 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
     ? item.paidDate
       ? `Pagado el ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
       : `Vencía el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`
-    : item.toggle
-      ? due.text
-      : `Vence el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`;
+    : due.text;
   const Icon = item.kind === "card" ? CreditCard : item.kind === "loan" ? Banknote : Receipt;
 
   const body = (
