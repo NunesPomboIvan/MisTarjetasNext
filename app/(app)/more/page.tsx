@@ -13,6 +13,7 @@ import {
   HandHelping,
   PiggyBank,
   ReceiptText,
+  TrendingUp,
 } from "lucide-react";
 import { differenceInCalendarDays, startOfDay } from "date-fns";
 import { SignOutButton } from "@/components/shared/sign-out-button";
@@ -278,6 +279,13 @@ export default async function MorePage() {
           label="Deudas"
           subtitle="A quién le debés plata"
           value={values.debts}
+        />
+        <MoreRow
+          href="/inversiones"
+          icon={<TrendingUp />}
+          color="#30D158"
+          label="Inversiones"
+          subtitle="Lo que tenés invertido, en pesos y dólares"
           last
         />
       </MoreSection>

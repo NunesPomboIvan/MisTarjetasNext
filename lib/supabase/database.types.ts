@@ -494,6 +494,36 @@ export interface Database {
         };
         Relationships: [];
       };
+      investments: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          currency: Currency;
+          amount: number;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          currency?: Currency;
+          amount?: number;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          name?: string;
+          currency?: Currency;
+          amount?: number;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       budget_months: {
         Row: {
           user_id: string;
@@ -740,6 +770,7 @@ export type BudgetLine = Tables<"budget_lines">;
 export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
 export type CreditPayment = Tables<"credit_payments">;
+export type Investment = Tables<"investments">;
 export type CreditKind = "credit" | "debt";
 export type Bill = Tables<"bills">;
 export type BillPayment = Tables<"bill_payments">;

@@ -22,7 +22,7 @@ function buildNavItems(): NavItem[] {
     { href: "/",               label: "Inicio",   icon: Home,           match: (p) => p === "/" || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
     { href: "/periodos",       label: "Períodos",    icon: CalendarDays, match: (p) => p.startsWith("/periodos") },
     { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p.startsWith("/presupuesto") },
-    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/vencimientos") },
+    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") || p.startsWith("/vencimientos") },
   ];
 }
 
