@@ -264,7 +264,7 @@ export function BudgetView({
           <AutoRow
             href={`/creditos?m=${month}`}
             label="Créditos"
-            subtitle="Automático · nadie te debe este mes"
+            subtitle="Nadie te debe este mes"
             amount={0}
             sign="+"
           />
@@ -278,7 +278,6 @@ export function BudgetView({
         <AutoRow
           href={`/periodos/${month}`}
           label="Tarjetas y préstamos"
-          subtitle="Automático · lo que vence este mes"
           amount={s.cardsLoans}
           sign="−"
         />
@@ -291,7 +290,7 @@ export function BudgetView({
           <AutoRow
             href={`/deudas?m=${month}`}
             label="Deudas"
-            subtitle="Automático · no le debés a nadie este mes"
+            subtitle="No le debés a nadie este mes"
             amount={0}
             sign="−"
           />
@@ -642,16 +641,10 @@ function LineRow({
   const usd = row.line.currency === "USD";
   const env = row.envelope;
   const subtitle = [
-    env
-      ? env.budget > 0
-        ? env.remaining >= 0
-          ? `Gastaste ${fmtMoney(env.spent)} de ${fmtMoney(env.budget)}`
-          : `Te pasaste ${fmtMoney(-env.remaining)} de ${fmtMoney(env.budget)}`
-        : `Gastado: ${fmtMoney(env.spent)}`
-      : null,
+    // Con categoría: sólo lo gastado; la barra muestra cuánto del total.
+    env ? fmtMoney(env.spent) : null,
     usd ? `≈ ${fmtMoney(row.ars)}` : null,
     share != null ? `${Math.round(share)}% de los ingresos` : null,
-    row.custom ? "Sólo este mes" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -703,7 +696,7 @@ function AutoRow({
 }: {
   href: string;
   label: string;
-  subtitle: string;
+  subtitle?: string;
   amount: number;
   sign: "+" | "−";
 }) {
@@ -714,7 +707,9 @@ function AutoRow({
     >
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-foreground">{label}</span>
-        <span className="block truncate text-[12px] text-muted-foreground">{subtitle}</span>
+        {subtitle && (
+          <span className="block truncate text-[12px] text-muted-foreground">{subtitle}</span>
+        )}
       </span>
       <span
         className={cn(
