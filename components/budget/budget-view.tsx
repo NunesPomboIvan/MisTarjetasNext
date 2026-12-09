@@ -139,9 +139,9 @@ export function BudgetView({
   const [editing, setEditing] = useState<Editing>(null);
   // Alta de un crédito o una deuda sin salir del presupuesto.
   const [newCredit, setNewCredit] = useState<"credit" | "debt" | null>(null);
-  const peopleOf = (kind: "credit" | "debt") => [
-    ...new Set(credits.filter((c) => (c.kind === "debt") === (kind === "debt")).map((c) => c.debtor)),
-  ];
+  // Las mismas personas para créditos y deudas (quien tiene un crédito se
+  // puede elegir al cargar una deuda, y al revés).
+  const peopleOf = () => [...new Set(credits.map((c) => c.debtor.trim()))];
   const [month, setMonth] = useState(initialMonth);
   const monthLabel = monthLabelOf(month);
 
@@ -350,7 +350,7 @@ export function BudgetView({
       <NewCreditSheet
         kind={newCredit ?? "credit"}
         open={newCredit != null}
-        debtors={peopleOf(newCredit ?? "credit")}
+        debtors={peopleOf()}
         month={month}
         otherTitulares={otherTitulares}
         onCreate={saveCredit}

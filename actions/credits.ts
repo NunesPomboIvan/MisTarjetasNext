@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { validateCreditInput } from "@/lib/credits/validate";
+import { personKey } from "@/lib/credits/split";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { resolveTitulares } from "@/lib/titulares/server";
@@ -146,6 +147,29 @@ export async function createCredit(input: CreditInput): Promise<CreditResult> {
 
   const { error } = await supabase.from("credits").insert(rows);
   return done(error);
+}
+
+/**
+ * Alta de varios créditos de una vez (un crédito dividido entre varias
+ * personas): se valida todo antes de crear nada, y después se crea uno por
+ * persona.
+ */
+export async function createCredits(inputs: CreditInput[]): Promise<CreditResult> {
+  if (!Array.isArray(inputs) || inputs.length === 0) return { success: false, error: "Elegí al menos una persona" };
+  if (inputs.length > 50) return { success: false, error: "Demasiadas personas" };
+  const seen = new Set<string>();
+  for (const input of inputs) {
+    const invalid = validate(input);
+    if (invalid) return { success: false, error: `${input.debtor.trim()}: ${invalid}` };
+    const key = personKey(input.debtor);
+    if (seen.has(key)) return { success: false, error: `${input.debtor.trim()} está repetido` };
+    seen.add(key);
+  }
+  for (const input of inputs) {
+    const r = await createCredit(input);
+    if (!r.success) return { success: false, error: `${input.debtor.trim()}: ${r.error}` };
+  }
+  return { success: true };
 }
 
 export async function updateCredit(id: string, input: CreditInput): Promise<CreditResult> {

@@ -38,9 +38,8 @@ export async function loadCreditOccurrences(
 
   // Sin la migración 0020 no hay `kind`: todo es crédito.
   // Los del titular activo (y los de otro titular enlazados con él, al revés).
-  const credits = creditsForTitular((data ?? []) as Credit[], titulares, activeId).filter(
-    (c) => (c.kind ?? "credit") === kind
-  );
+  const all = creditsForTitular((data ?? []) as Credit[], titulares, activeId);
+  const credits = all.filter((c) => (c.kind ?? "credit") === kind);
   const currentMonth = formatDate(nowInArgentina(), "yyyy-MM");
   const occurrences = expandCredits(
     credits,
@@ -53,7 +52,9 @@ export async function loadCreditOccurrences(
   return {
     error,
     occurrences,
-    debtors: [...new Set(credits.map((c) => c.debtor.trim()))].sort(),
+    // Las personas son las mismas para créditos y deudas: quien tiene un
+    // crédito se puede elegir al cargar una deuda, y al revés.
+    debtors: [...new Set(all.map((c) => c.debtor.trim()))].sort(),
     rate: global?.rate ?? null,
     currentMonth,
     // Los otros titulares: se pueden elegir como persona (quedan enlazados).

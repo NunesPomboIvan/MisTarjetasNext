@@ -12,7 +12,7 @@ interface CreditosPageProps {
 export default async function CreditosPage({ searchParams }: CreditosPageProps) {
   const { m } = await searchParams;
   // Los mensuales se despliegan 3 años hacia adelante para poder navegar.
-  const { error, occurrences, rate, currentMonth, otherTitulares } = await loadCreditOccurrences(36);
+  const { error, occurrences, debtors, rate, currentMonth, otherTitulares } = await loadCreditOccurrences(36);
 
   return (
     <div className="space-y-5">
@@ -24,6 +24,7 @@ export default async function CreditosPage({ searchParams }: CreditosPageProps) 
       ) : (
         <CreditsPeopleView
           occurrences={occurrences}
+          debtors={debtors}
           otherTitulares={otherTitulares}
           rate={rate}
           currentMonth={currentMonth}

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Minus, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,
+  createCredits,
   deleteCredit,
   setCreditCollected,
   setCreditMonthCollected,
@@ -39,6 +40,7 @@ import {
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
 import { splitInstallments, validateCreditInput } from "@/lib/credits/validate";
+import { personKey, splitCreditInput, splitShares, validateSplit, type SplitPerson } from "@/lib/credits/split";
 import type { TitularCredit } from "@/lib/credits/titular";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
@@ -202,6 +204,8 @@ interface CreditsPeopleViewProps {
   currentMonth: string;
   /** Mes que se muestra al entrar (?m= o el actual). */
   initialMonth: string;
+  /** Todas las personas (de créditos y deudas), para el alta. */
+  debtors?: string[];
   kind?: CreditKind;
   otherTitulares?: OtherTitular[];
 }
@@ -226,6 +230,7 @@ function PeopleView({
   rate,
   currentMonth,
   initialMonth,
+  debtors = [],
 }: Omit<CreditsPeopleViewProps, "kind" | "otherTitulares">) {
   const copy = useCopy();
   const router = useRouter();
@@ -401,7 +406,7 @@ function PeopleView({
       <CreditSheet
         key={editing ? (editing.credit?.id ?? `new-${month}`) : "none"}
         editing={editing}
-        debtors={people.map((p) => p.debtor)}
+        debtors={[...people.map((p) => p.debtor), ...debtors]}
         currentMonth={month}
         onClose={() => setEditing(null)}
         // Al crear, queda en este mes; si es otra persona nueva igual se ve acá.
@@ -953,6 +958,108 @@ function CreditSheet({
         : {}),
   };
 
+  // Dividir entre varias personas (sólo al crear un crédito): el monto es el
+  // total a dividir y se crea un crédito por persona; mi parte no se guarda.
+  const canSplit = !credit && kind === "credit" && !linked;
+  const [split, setSplit] = useState(false);
+  const [splitPeople, setSplitPeople] = useState<SplitPerson[]>([]);
+  const [includeMe, setIncludeMe] = useState(true);
+  const [newName, setNewName] = useState("");
+  const splitting = canSplit && split;
+  const samePerson = (a: string, b: string) => personKey(a) === personKey(b);
+  const isPicked = (name: string) => splitPeople.some((p) => samePerson(p.debtor, name));
+  function switchSplit(next: boolean) {
+    if (next === split) return;
+    setSplit(next);
+    // La persona ya elegida arranca seleccionada.
+    if (next && splitPeople.length === 0 && form.debtor.trim()) {
+      setSplitPeople([{ debtor: form.debtor.trim(), counterpartTitularId: form.counterpartTitularId ?? null }]);
+    }
+  }
+  function togglePerson(p: SplitPerson) {
+    setSplitPeople((prev) =>
+      prev.some((x) => samePerson(x.debtor, p.debtor))
+        ? prev.filter((x) => !samePerson(x.debtor, p.debtor))
+        : [...prev, p]
+    );
+  }
+  function addName() {
+    const name = newName.trim().replace(/\s+/g, " ");
+    if (!name) return;
+    if (name.length > 40) {
+      toast.error("Nombre: máximo 40 caracteres");
+      return;
+    }
+    if (isPicked(name)) {
+      toast.error(`${name} ya está en la lista`);
+      return;
+    }
+    // Si ya existe (titular o persona cargada), se elige esa.
+    const titular = otherTitulares.find((t) => samePerson(t.name, name));
+    const known = people.find((p) => samePerson(p, name));
+    togglePerson(
+      titular ? { debtor: titular.name, counterpartTitularId: titular.id } : { debtor: known ?? name }
+    );
+    setNewName("");
+  }
+  // Nombres nuevos agregados al dividir (no están en la lista de personas).
+  const extraNames = splitPeople.filter(
+    (p) => !p.counterpartTitularId && !people.some((x) => samePerson(x, p.debtor))
+  );
+  const splitInputs = splitting ? splitCreditInput(payload, splitPeople, includeMe) : [];
+  const participants = splitPeople.length + (includeMe ? 1 : 0);
+  // Parte de cada uno del monto cargado (total, por cuota o por mes).
+  const shares = splitting && form.amount > 0 && participants >= 2 ? splitShares(form.amount, participants) : [];
+  const chip = (on: boolean) =>
+    cn(
+      "inline-flex max-w-full items-center gap-1 rounded-full border px-3 py-1 text-[13px] font-medium transition-colors",
+      on
+        ? "border-primary bg-primary text-primary-foreground"
+        : "border-border bg-card text-foreground hover:bg-muted/50"
+    );
+
+  function save() {
+    if (splitting) {
+      const invalid = validateSplit(payload, splitPeople, includeMe);
+      if (invalid) {
+        toast.error(invalid);
+        return;
+      }
+      if (onCreate) {
+        splitInputs.forEach((input) => onCreate(input));
+        onClose();
+        return;
+      }
+      // Desde el detalle de una persona: si estaba incluida, se queda ahí.
+      const here = defaultDebtor ? splitInputs.find((i) => samePerson(i.debtor, defaultDebtor)) : undefined;
+      run(
+        () => createCredits(splitInputs),
+        () => onSaved?.(here ? defaultDebtor! : splitInputs[0].debtor)
+      );
+      return;
+    }
+    if (!credit && onCreate) {
+      // Se valida acá para no cerrar el sheet si falta algo.
+      const invalid = validateCreditInput(payload);
+      if (invalid) {
+        toast.error(invalid);
+        return;
+      }
+      onCreate(payload);
+      onClose();
+      return;
+    }
+    run(
+      () =>
+        credit
+          ? editAll
+            ? updateCreditGroup(credit.id, payload)
+            : updateCredit(credit.id, payload)
+          : createCredit(payload),
+      () => onSaved?.(form.debtor)
+    );
+  }
+
   return (
     <>
       <Sheet open={editing != null && !confirmDelete} onOpenChange={(o) => !o && onClose()}>
@@ -967,8 +1074,98 @@ function CreditSheet({
 
           <div className="space-y-4 px-4 pb-4">
             <div className="space-y-1.5">
-              <Label htmlFor="credit-debtor">{copy.who}</Label>
-              {linked ? (
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor={splitting ? "credit-split-name" : "credit-debtor"}>{copy.who}</Label>
+                {canSplit && (
+                  <PillSwitch
+                    options={[
+                      [false, "Una persona"],
+                      [true, "Dividir"],
+                    ]}
+                    value={split}
+                    onChange={switchSplit}
+                  />
+                )}
+              </div>
+              {splitting ? (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap gap-1.5">
+                    {otherTitulares.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        aria-pressed={isPicked(t.name)}
+                        className={chip(isPicked(t.name))}
+                        onClick={() => togglePerson({ debtor: t.name, counterpartTitularId: t.id })}
+                      >
+                        <Link2 className="h-3.5 w-3.5 flex-shrink-0" />
+                        <span className="truncate">{t.name}</span>
+                      </button>
+                    ))}
+                    {[...people, ...extraNames.map((p) => p.debtor)].map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        aria-pressed={isPicked(p)}
+                        className={chip(isPicked(p))}
+                        onClick={() => togglePerson({ debtor: p })}
+                      >
+                        {isPicked(p) && <Check className="h-3.5 w-3.5 flex-shrink-0" />}
+                        <span className="truncate">{p}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input
+                      id="credit-split-name"
+                      value={newName}
+                      maxLength={40}
+                      placeholder="Agregar otra persona"
+                      onChange={(e) => setNewName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addName();
+                        }
+                      }}
+                      className="h-10"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      aria-label="Agregar persona"
+                      className="h-10 w-10 flex-shrink-0"
+                      disabled={!newName.trim()}
+                      onClick={addName}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={includeMe}
+                    onClick={() => setIncludeMe((v) => !v)}
+                    className="flex w-full items-start gap-2.5 rounded-md border border-border px-3 py-2 text-left transition-colors hover:bg-muted/50"
+                  >
+                    <span
+                      className={cn(
+                        "mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border",
+                        includeMe ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50"
+                      )}
+                    >
+                      {includeMe && <Check className="h-3 w-3" />}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-medium text-foreground">Me incluyo</span>
+                      <span className="block text-[12px] text-muted-foreground">
+                        Mi parte se descuenta y no se carga como crédito
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              ) : linked ? (
                 <div className="flex h-10 items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-[14px]">
                   <Link2 className="h-4 w-4 flex-shrink-0 text-primary" />
                   <span className="truncate font-medium text-foreground">{form.debtor}</span>
@@ -1113,32 +1310,20 @@ function CreditSheet({
                       ? "Monto de esta cuota"
                       : monthly
                         ? "Monto por mes"
-                        : "Monto"}
+                        : splitting
+                          ? "Monto total"
+                          : "Monto"}
+                  {splitting ? " a dividir" : ""}
                 </Label>
                 {multi && (
-                  <div className="flex rounded-full bg-muted p-0.5 text-[12px] font-medium">
-                    {(
-                      [
-                        ["total", "Total"],
-                        ["each", "Por cuota"],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={amountMode === value}
-                        onClick={() => switchAmountMode(value)}
-                        className={cn(
-                          "rounded-full px-2.5 py-0.5 transition-colors",
-                          amountMode === value
-                            ? "bg-card text-foreground shadow-sm"
-                            : "text-muted-foreground"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <PillSwitch
+                    options={[
+                      ["total", "Total"],
+                      ["each", "Por cuota"],
+                    ]}
+                    value={amountMode}
+                    onChange={switchAmountMode}
+                  />
                 )}
               </div>
               <AmountInput
@@ -1299,7 +1484,22 @@ function CreditSheet({
               </p>
             )}
 
-            {multi && form.amount > 0 && (
+            {shares.length > 0 && (
+              <p className="text-[12px] text-muted-foreground">
+                Entre {participants}
+                {includeMe ? " (vos incluido)" : ""}:{" "}
+                <span className="font-semibold text-foreground">
+                  {splitPeople.length === 1 ? "te debe" : "cada uno te debe"} {formatCurrency(shares[0], form.currency)}
+                  {byTotal ? ` en ${n} cuotas` : multi ? " por cuota" : monthly ? " por mes" : ""}
+                </span>
+                {!includeMe && shares[0] !== shares[shares.length - 1]
+                  ? ` (${splitPeople[splitPeople.length - 1].debtor.trim()}: ${formatCurrency(shares[shares.length - 1], form.currency)})`
+                  : ""}
+                .
+                {includeMe ? ` Tu parte (${formatCurrency(shares[shares.length - 1], form.currency)}) no se cuenta.` : ""}
+              </p>
+            )}
+            {multi && form.amount > 0 && !splitting && (
               <p className="text-[12px] text-muted-foreground">
                 {amounts ? (
                   <>
@@ -1338,28 +1538,7 @@ function CreditSheet({
             <Button
               className="btn-glass-primary h-10 w-full"
               disabled={pending}
-              onClick={() => {
-                if (!credit && onCreate) {
-                  // Se valida acá para no cerrar el sheet si falta algo.
-                  const invalid = validateCreditInput(payload);
-                  if (invalid) {
-                    toast.error(invalid);
-                    return;
-                  }
-                  onCreate(payload);
-                  onClose();
-                  return;
-                }
-                run(
-                  () =>
-                    credit
-                      ? editAll
-                        ? updateCreditGroup(credit.id, payload)
-                        : updateCredit(credit.id, payload)
-                      : createCredit(payload),
-                  () => onSaved?.(form.debtor)
-                );
-              }}
+              onClick={save}
             >
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               Guardar
@@ -1399,6 +1578,36 @@ function CreditSheet({
           : { onConfirm: () => credit && run(() => deleteCredit(credit.id)) })}
       />
     </>
+  );
+}
+
+/** Selector chico tipo pastilla (al lado de un label). */
+function PillSwitch<T extends string | boolean>({
+  options,
+  value,
+  onChange,
+}: {
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-shrink-0 rounded-full bg-muted p-0.5 text-[12px] font-medium">
+      {options.map(([v, label]) => (
+        <button
+          key={String(v)}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+          className={cn(
+            "rounded-full px-2.5 py-0.5 transition-colors",
+            value === v ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }
 
