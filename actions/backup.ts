@@ -343,7 +343,7 @@ export async function importExpensesCsv(
   if (error) return { success: false, error: error.message };
 
   revalidatePath("/expenses");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   return { success: true, imported, skipped };
 }
 

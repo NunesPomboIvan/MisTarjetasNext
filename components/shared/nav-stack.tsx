@@ -46,7 +46,8 @@ const NavStackContext = React.createContext<NavStackValue>({
 function routeLabel(path: string): string {
   const clean = path.split("?")[0].replace(/\/+$/, "") || "/";
 
-  if (clean === "/") return "Tarjetas";
+  if (clean === "/" || clean === "/presupuesto") return "Presupuesto";
+  if (clean === "/tarjetas") return "Tarjetas";
 
   const period = clean.match(/^\/periodos\/(\d{4})-(\d{2})$/);
   if (period) {

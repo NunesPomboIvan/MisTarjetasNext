@@ -26,7 +26,7 @@ export async function setHomeCardOrder(order: HomeCardOrder): Promise<Preference
     path: "/",
   });
 
-  revalidatePath("/");
+  revalidatePath("/tarjetas");
   revalidatePath("/settings");
   return { success: true };
 }

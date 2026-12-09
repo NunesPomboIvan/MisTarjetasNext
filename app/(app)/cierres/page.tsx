@@ -50,7 +50,7 @@ export default async function CierresPage() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <SectionHeader title="Cierre de tarjetas" backHref="/" />
+      <SectionHeader title="Cierre de tarjetas" backHref="/tarjetas" />
 
       {items.length === 0 ? (
         <EmptyState

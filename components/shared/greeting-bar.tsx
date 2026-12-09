@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { Moon, Sun } from "lucide-react";
 import { TitularSwitcher } from "@/components/titulares/titular-switcher";
 import { capitalize, nowInArgentina } from "@/lib/utils";
@@ -19,11 +20,14 @@ export function GreetingBar({
   titulares,
   activeId,
   activeName,
+  actions,
 }: {
   titulares: Titular[];
   activeId: string | null;
   /** Nombre del titular activo (no el de la cuenta). */
   activeName?: string | null;
+  /** Acciones extra, a la izquierda del círculo del titular. */
+  actions?: React.ReactNode;
 }) {
   const hour = nowInArgentina().getHours();
   const isNight = hour < 6 || hour >= 20;
@@ -43,7 +47,10 @@ export function GreetingBar({
           {displayName ? `, ${displayName}` : ""}
         </p>
       </div>
-      {titulares.length > 0 && <TitularSwitcher titulares={titulares} activeId={activeId} />}
+      <div className="flex flex-shrink-0 items-center gap-1.5">
+        {actions}
+        {titulares.length > 0 && <TitularSwitcher titulares={titulares} activeId={activeId} />}
+      </div>
     </div>
   );
 }

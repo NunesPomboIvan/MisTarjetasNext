@@ -10,7 +10,7 @@ import { expandCredits } from "@/lib/credits/expand";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { budgetCreditDetail } from "@/lib/budget/optimistic";
 import { formatDate, nowInArgentina } from "@/lib/utils";
-import { SectionHeader } from "@/components/shared/section-header";
+import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { GreetingBar } from "@/components/shared/greeting-bar";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
@@ -120,21 +120,24 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   ]);
 
   const header = (
-    <>
-    <GreetingBar titulares={titulares} activeId={activeTitularId} activeName={activeTitular?.name} />
-    <SectionHeader
-      title="Presupuesto"
-      right={
-        <Link
-          href="/presupuesto/renglones"
-          aria-label="Editar renglones"
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <SlidersHorizontal className="h-[18px] w-[18px]" />
-        </Link>
-      }
-    />
-    </>
+    // Es el inicio: saludo + titular, sin título ni flecha de volver. Va en
+    // el header sticky (que sube con margen negativo): afuera lo tapaba.
+    <StickyPageHeader>
+      <GreetingBar
+        titulares={titulares}
+        activeId={activeTitularId}
+        activeName={activeTitular?.name}
+        actions={
+          <Link
+            href="/presupuesto/renglones"
+            aria-label="Editar renglones"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <SlidersHorizontal className="h-[18px] w-[18px]" />
+          </Link>
+        }
+      />
+    </StickyPageHeader>
   );
 
   // Tabla inexistente = migración 0018 sin aplicar.

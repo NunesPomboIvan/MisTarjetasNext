@@ -13,14 +13,14 @@ interface NavItem {
   match: (p: string) => boolean;
 }
 
-// El detalle de una tarjeta (/cards/:id) se abre desde el carrusel de Tarjetas (/);
+// El detalle de una tarjeta (/cards/:id) se abre desde el carrusel de Tarjetas (/tarjetas);
 // el listado/gestión de tarjetas (/cards) y los préstamos viven en Cuenta.
 // "Presupuesto" es el resumen financiero del mes; todos los períodos
 // (listado y detalle de cada mes) caen en "Períodos".
 function buildNavItems(): NavItem[] {
   return [
-    { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p.startsWith("/presupuesto") },
-    { href: "/",               label: "Tarjetas", icon: CreditCard,     match: (p) => p === "/" || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
+    { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p === "/" || p.startsWith("/presupuesto") },
+    { href: "/tarjetas",       label: "Tarjetas", icon: CreditCard,     match: (p) => p.startsWith("/tarjetas") || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
     { href: "/periodos",       label: "Períodos",    icon: CalendarDays, match: (p) => p.startsWith("/periodos") },
     { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") || p.startsWith("/vencimientos") },
   ];

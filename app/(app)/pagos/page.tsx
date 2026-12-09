@@ -98,7 +98,7 @@ export default async function PagosPage() {
 
   return (
     <div>
-      <SectionHeader title="Vencimientos" backHref="/" />
+      <SectionHeader title="Vencimientos" backHref="/tarjetas" />
 
       <div className="mt-1">
         <PagosSwitch

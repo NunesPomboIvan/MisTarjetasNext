@@ -472,7 +472,7 @@ export function SettingsClient({
       <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">
         <div>
           <h2 className="font-semibold">Orden de las tarjetas</h2>
-          <p className="text-xs text-muted-foreground">Cómo se ordenan en el inicio</p>
+          <p className="text-xs text-muted-foreground">Cómo se ordenan en Tarjetas</p>
         </div>
         <div role="radiogroup" aria-label="Orden de las tarjetas" className="space-y-1.5">
           {HOME_CARD_ORDERS.map(({ value, label, description }) => {

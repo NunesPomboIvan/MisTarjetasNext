@@ -61,7 +61,7 @@ const SECTIONS: Array<{
     icon: <Users className="h-5 w-5" />,
     title: "Titulares",
     body:
-      "Si llevás las tarjetas de más de una persona, creá un titular para cada una desde el selector del inicio. Al cambiar de titular, la app muestra sólo sus tarjetas, préstamos y vencimientos.",
+      "Si llevás las tarjetas de más de una persona, creá un titular para cada una desde el selector de Presupuesto. Al cambiar de titular, la app muestra sólo sus tarjetas, préstamos y vencimientos.",
     accent: [0.6, 0.2, 330], // magenta
   },
   {

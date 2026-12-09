@@ -25,7 +25,7 @@ export default function LoginPage() {
   React.useEffect(() => {
     try {
       if (typeof window !== "undefined" && localStorage.getItem(STORAGE_KEY) === "1") {
-        router.replace("/");
+        router.replace("/presupuesto");
       }
     } catch {}
   }, [router]);
@@ -48,7 +48,7 @@ export default function LoginPage() {
       localStorage.setItem(STORAGE_KEY, "1");
       localStorage.setItem(EMAIL_KEY, email.trim());
     } catch {}
-    router.replace("/");
+    router.replace("/presupuesto");
   }
 
   return (
