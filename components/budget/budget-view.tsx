@@ -222,32 +222,21 @@ export function BudgetView({
           {s.investmentUsd != null ? `≈ ${fmtMoney(s.investmentUsd, "USD")}` : "Configurá el tipo de cambio"}
         </p>
 
-        <div className="mt-4 space-y-1.5 border-t border-border pt-3">
-          {s.allocations
-            .filter((r) => r.line.is_investment)
-            .map((r) => (
-              <SavingsLine
-                key={r.line.id}
-                label={r.line.name}
-                value={fmtMoney(r.amount, r.line.currency)}
-              />
-            ))}
-          <SavingsLine
-            label="Inversiones (lo que queda)"
-            value={fmtMoney(s.remainder)}
-            negative={s.remainder < 0}
-          />
-          {s.allocations
-            .filter((r) => !r.line.is_investment && r.amount !== 0)
-            .map((r) => (
-              <SavingsLine
-                key={r.line.id}
-                label={`${r.line.name} · aparte`}
-                value={fmtMoney(r.amount, r.line.currency)}
-                muted
-              />
-            ))}
-        </div>
+        {/* Solo los destinos de inversión; "lo que queda" y los apartados
+            se ven abajo, en Ahorro e inversiones. */}
+        {s.allocations.some((r) => r.line.is_investment) && (
+          <div className="mt-4 space-y-1.5 border-t border-border pt-3">
+            {s.allocations
+              .filter((r) => r.line.is_investment)
+              .map((r) => (
+                <SavingsLine
+                  key={r.line.id}
+                  label={r.line.name}
+                  value={fmtMoney(r.amount, r.line.currency)}
+                />
+              ))}
+          </div>
+        )}
       </section>
 
       <BudgetSection title="Ingresos" total={s.totalIncome} sign="+">
@@ -500,28 +489,11 @@ function MonthArrow({
 }
 
 /** Renglón chico del resumen de ahorro. */
-function SavingsLine({
-  label,
-  value,
-  negative,
-  muted,
-}: {
-  label: string;
-  value: string;
-  negative?: boolean;
-  muted?: boolean;
-}) {
+function SavingsLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className={cn("flex items-baseline justify-between gap-3 text-[13px]", muted && "opacity-60")}>
+    <div className="flex items-baseline justify-between gap-3 text-[13px]">
       <span className="min-w-0 truncate text-muted-foreground">{label}</span>
-      <span
-        className={cn(
-          "flex-shrink-0 font-semibold tabular-nums",
-          negative ? "text-destructive" : "text-foreground"
-        )}
-      >
-        {value}
-      </span>
+      <span className="flex-shrink-0 font-semibold tabular-nums text-foreground">{value}</span>
     </div>
   );
 }
