@@ -1,4 +1,3 @@
-import { Moon, Sun } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { HomeCardsCarousel } from "@/components/home/home-cards-carousel";
 import { DueTodayAlert } from "@/components/home/due-today-alert";
@@ -13,24 +12,16 @@ import {
   getPeriodTimeline,
   parseLocalDate,
 } from "@/lib/periods/calculate";
-import { capitalize, formatDate, nowInArgentina } from "@/lib/utils";
+import { formatDate, nowInArgentina } from "@/lib/utils";
 import { format, differenceInCalendarDays, startOfDay } from "date-fns";
 import { resolveTitulares } from "@/lib/titulares/server";
-import { TitularSwitcher } from "@/components/titulares/titular-switcher";
 import { LockScroll } from "@/components/shared/lock-scroll";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { HOME_CARD_ORDER_COOKIE, parseHomeCardOrder, sortHomeCards } from "@/lib/home-card-order";
 import type { Card, Expense, Category } from "@/lib/supabase/database.types";
 
-export const metadata = { title: "Inicio" };
-
-function greeting(hour: number): string {
-  if (hour < 6) return "Buenas noches";
-  if (hour < 13) return "Buen día";
-  if (hour < 20) return "Buenas tardes";
-  return "Buenas noches";
-}
+export const metadata = { title: "Tarjetas" };
 
 export default async function DashboardPage({
   searchParams,
@@ -46,7 +37,7 @@ export default async function DashboardPage({
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const { titulares, activeId: activeTitularId, active: activeTitular } = await resolveTitulares();
+  const { activeId: activeTitularId } = await resolveTitulares();
 
   let cardsQuery = supabase
     .from("cards")
@@ -120,14 +111,6 @@ export default async function DashboardPage({
       total,
     }));
 
-  const hour = today.getHours();
-  const saludo = greeting(hour);
-  const isNight = hour < 6 || hour >= 20;
-
-  // Nombre para el saludo: el del titular activo (no el de la cuenta).
-  const titularName = activeTitular?.name?.trim() ?? "";
-  const displayName = titularName ? capitalize(titularName.split(/\s+/)[0]) : "";
-
   const todayKey = format(today, "yyyy-MM-dd");
 
   // Orden del carrusel elegido en Ajustes (por defecto, último uso).
@@ -138,24 +121,7 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-1 flex-col space-y-4">
       <LockScroll />
-      {/* Saludo + selector de titular en la misma fila, altura acotada.
-          El icono cambia según sea de día (sol) o de noche (luna). */}
-      <div className="flex min-h-[40px] items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          {isNight ? (
-            <Moon className="h-4 w-4 flex-shrink-0 text-[#8DB3E6]" />
-          ) : (
-            <Sun className="h-4 w-4 flex-shrink-0 text-amber-400" />
-          )}
-          <p className="truncate font-display text-[15px] font-bold tracking-tight text-foreground">
-            {saludo}
-            {displayName ? `, ${displayName}` : ""}
-          </p>
-        </div>
-        {titulares.length > 0 && (
-          <TitularSwitcher titulares={titulares} activeId={activeTitularId} />
-        )}
-      </div>
+      {/* El saludo y el selector de titular están en Presupuesto. */}
 
       {cards.length === 0 ? (
         <EmptyState

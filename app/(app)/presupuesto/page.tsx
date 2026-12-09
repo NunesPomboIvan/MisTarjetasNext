@@ -11,6 +11,7 @@ import { isMonthKey } from "@/lib/budget/calculate";
 import { budgetCreditDetail } from "@/lib/budget/optimistic";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
+import { GreetingBar } from "@/components/shared/greeting-bar";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import { computeCategorySpend } from "@/lib/budget/categories";
@@ -69,7 +70,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     data: { user },
   } = await supabase.auth.getUser();
   const userId = user!.id;
-  const { titulares, activeId: activeTitularId } = await resolveTitulares();
+  const { titulares, activeId: activeTitularId, active: activeTitular } = await resolveTitulares();
 
   let cardsQuery = supabase.from("cards").select("*").eq("user_id", userId).eq("archived", false);
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
@@ -119,6 +120,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   ]);
 
   const header = (
+    <>
+    <GreetingBar titulares={titulares} activeId={activeTitularId} activeName={activeTitular?.name} />
     <SectionHeader
       title="Presupuesto"
       right={
@@ -131,6 +134,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         </Link>
       }
     />
+    </>
   );
 
   // Tabla inexistente = migración 0018 sin aplicar.
