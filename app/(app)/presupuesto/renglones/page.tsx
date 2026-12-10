@@ -30,6 +30,11 @@ export default async function BudgetLinesPage() {
     supabase.from("budget_lines").select("category_id").limit(1),
     resolveTitulares(),
   ]);
+  // ¿Y la 0028 (varias categorías por renglón)?
+  const { error: categoryIdsColumnError } = await supabase
+    .from("budget_lines")
+    .select("category_ids")
+    .limit(1);
 
   return (
     <div className="space-y-5">
@@ -38,6 +43,7 @@ export default async function BudgetLinesPage() {
         lines={forActiveTitular((data ?? []) as BudgetLine[], titulares, activeId)}
         categories={(categories ?? []) as Category[]}
         canPickCategory={!categoryColumnError}
+        canPickMultiple={!categoryColumnError && !categoryIdsColumnError}
       />
     </div>
   );

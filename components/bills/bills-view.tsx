@@ -18,7 +18,7 @@ import {
 import { differenceInCalendarDays } from "date-fns";
 import {
   createBill,
-  deleteBill,
+  deleteBillOccurrence,
   setBillAmount,
   setBillPaid,
   updateBill,
@@ -40,7 +40,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { billsForMonth, type BillOccurrence, type BillPaymentRow } from "@/lib/bills";
+import {
+  billsForMonth,
+  type BillExpenseLink,
+  type BillOccurrence,
+  type BillPaymentRow,
+} from "@/lib/bills";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
@@ -56,6 +61,8 @@ export interface MonthDues {
 interface BillsViewProps {
   bills: Bill[];
   payments: BillPaymentRow[];
+  /** "bill_id:month" → consumo de tarjeta que paga ese vencimiento. */
+  links: Record<string, BillExpenseLink>;
   /** Tarjetas y cuotas de préstamos de cada mes de la ventana. */
   dues: Record<string, MonthDues>;
   /** Tarjetas para elegir con cuál se paga un servicio. */
@@ -98,8 +105,9 @@ interface DueItem {
   bill?: Bill;
   /** Servicios: el del mes que se ve (monto y de dónde sale). */
   occurrence?: BillOccurrence;
-  /** Sin toggle: se paga solo (servicio con tarjeta). */
   toggle?: (paid: boolean) => Promise<{ success: boolean; error?: string }>;
+  /** Pagado por un consumo cargado: no se destilda a mano (se avisa por qué). */
+  locked?: string;
 }
 
 type Editing = { bill: Bill | null; occurrence?: BillOccurrence } | null;
@@ -174,6 +182,7 @@ const SUGGESTIONS = [
 export function BillsView({
   bills,
   payments,
+  links,
   dues,
   cards,
   canPickCard,
@@ -202,12 +211,24 @@ export function BillsView({
 
   const monthDues = dues[month] ?? { cards: [], loans: [] };
   const cardById = new Map(cards.map((c) => [c.id, c]));
-  const monthBills = billsForMonth(bills, payments, month);
-  const billItem = (o: BillOccurrence): DueItem => ({
+  const monthBills = billsForMonth(bills, payments, month, new Map(Object.entries(links)));
+  // Todos se tildan, también los que se pagan con tarjeta (no es débito
+  // automático): el consumo cargado en la tarjeta los deja pagados solos.
+  const billItem = (o: BillOccurrence): DueItem => {
+    const card = o.bill.card_id ? cardById.get(o.bill.card_id) : undefined;
+    return {
     key: `bill:${o.bill.id}`,
     kind: "bill",
     name: o.bill.name,
-    detail: [o.bill.recurring ? null : "Una vez", amountNote(o)].filter(Boolean).join(" · ") || null,
+    detail:
+      [
+        card ? `Con ${card.name}` : null,
+        o.linkedExpense ? "consumo cargado" : null,
+        o.bill.recurring ? null : "Una vez",
+        o.linkedExpense ? null : amountNote(o),
+      ]
+        .filter(Boolean)
+        .join(" · ") || null,
     dueDateKey: o.dueDateKey,
     amount: o.amount,
     currency: o.bill.currency,
@@ -217,23 +238,13 @@ export function BillsView({
     occurrence: o,
     // Lo que se paga queda como "el último pagado" para los meses siguientes.
     toggle: (paid) => setBillPaid(o.bill.id, month, paid, o.amount),
-  });
-  // Con tarjeta: no se pagan aparte, van al resumen (que vence el mes siguiente).
-  const viaCard = monthBills
-    .filter((o) => o.bill.card_id && cardById.has(o.bill.card_id))
-    .map((o): DueItem => {
-      const card = cardById.get(o.bill.card_id!)!;
-      return {
-        ...billItem(o),
-        detail: [`Con ${card.name} · va al resumen`, amountNote(o)].filter(Boolean).join(" · "),
-        accent: "#8E8E93",
-        paid: false,
-        paidDate: null,
-        toggle: undefined,
-      };
-    });
+    locked: o.linkedExpense
+      ? `Lo paga el consumo "${o.linkedExpense.description}". Si lo borrás, vuelve a "No pagado".`
+      : undefined,
+    };
+  };
   const items: DueItem[] = [
-    ...monthBills.filter((o) => !(o.bill.card_id && cardById.has(o.bill.card_id))).map(billItem),
+    ...monthBills.map(billItem),
     ...monthDues.cards.map(
       (c): DueItem => ({
         key: `card:${c.cardId}:${c.periodKey}`,
@@ -322,7 +333,7 @@ export function BillsView({
         )}
       </section>
 
-      {items.length === 0 && viaCard.length === 0 ? (
+      {items.length === 0 ? (
         <p className="py-4 text-center text-[13px] text-muted-foreground">
           No hay vencimientos en {monthLabel}
         </p>
@@ -338,13 +349,6 @@ export function BillsView({
           {paid.length > 0 && (
             <DueSection title="Pagados">
               {paid.map((i) => (
-                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
-              ))}
-            </DueSection>
-          )}
-          {viaCard.length > 0 && (
-            <DueSection title="Con tarjeta">
-              {viaCard.map((i) => (
                 <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
               ))}
             </DueSection>
@@ -398,6 +402,10 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
   const [pending, startTransition] = useTransition();
 
   function toggle() {
+    if (item.locked) {
+      toast.info(item.locked);
+      return;
+    }
     if (!item.toggle) return;
     const run = item.toggle;
     startTransition(async () => {
@@ -677,7 +685,8 @@ function BillSheet({
                 </div>
                 {form.cardId != null && (
                   <p className="text-[12px] text-muted-foreground">
-                    No se paga aparte: suma al resumen de la tarjeta, que vence el mes siguiente.
+                    No es débito automático: cuando cargues el consumo en esa tarjeta, el
+                    vencimiento queda pagado solo. También lo podés tildar a mano.
                   </p>
                 )}
               </div>
@@ -786,18 +795,34 @@ function BillSheet({
         </SheetContent>
       </Sheet>
 
-      <DeleteConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title="Eliminar vencimiento"
-        description={
-          bill?.recurring
-            ? `${bill.name}: se borra de todos los meses, también los pagados. Si dejaste de pagarlo, mejor ponele un último mes.`
-            : (bill?.name ?? "")
-        }
-        pending={pending}
-        onConfirm={() => bill && run(() => deleteBill(bill.id))}
-      />
+      {bill?.recurring ? (
+        <DeleteConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title={`Eliminar ${bill.name}`}
+          description={`Se repite todos los meses. Los meses anteriores a ${monthLabel} no se tocan.`}
+          pending={pending}
+          actions={[
+            {
+              label: "Solo este mes",
+              onClick: () => run(() => deleteBillOccurrence(bill.id, month, "month")),
+            },
+            {
+              label: "Este y los siguientes",
+              onClick: () => run(() => deleteBillOccurrence(bill.id, month, "following")),
+            },
+          ]}
+        />
+      ) : (
+        <DeleteConfirmDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          title="¿Eliminar este vencimiento?"
+          description={bill?.name ?? ""}
+          pending={pending}
+          onConfirm={() => bill && run(() => deleteBillOccurrence(bill.id, month, "following"))}
+        />
+      )}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeBudget, isMonthKey } from "@/lib/budget/calculate";
 import { computeCategorySpend } from "@/lib/budget/categories";
+import { matchBillExpenses } from "@/lib/bills";
 import {
   applyBudgetLinesPatch,
   applyBudgetPatch,
@@ -302,6 +303,12 @@ describe("editor de renglones optimista", () => {
   });
 });
 
+const spendOf = (amount: number) => ({
+  inCards: amount,
+  items: [{ key: `k${amount}`, type: "card" as const, name: "x", detail: "", amount, date: "2026-03-01" }],
+  planned: [],
+});
+
 describe("renglón conectado a una categoría", () => {
   const comida = line("Comida", "expense", 600000, { category_id: "cat-comida" });
   const servicios = line("Servicios", "expense", 0, { category_id: "cat-serv" });
@@ -317,7 +324,7 @@ describe("renglón conectado a una categoría", () => {
       ...base,
       // Los $10.000 de comida ya están dentro de Tarjetas y préstamos.
       cardsLoans: 10000,
-      categorySpend: { "cat-comida": { inCards: 10000, outside: 0 } },
+      categorySpend: { "cat-comida": spendOf(10000) },
     });
     const row = s.expenses.find((r) => r.line.id === "Comida")!;
     expect(row.envelope).toEqual({ budget: 600000, spent: 10000, remaining: 590000 });
@@ -330,7 +337,7 @@ describe("renglón conectado a una categoría", () => {
     const s = computeBudget({
       ...base,
       cardsLoans: 700000,
-      categorySpend: { "cat-comida": { inCards: 700000, outside: 0 } },
+      categorySpend: { "cat-comida": spendOf(700000) },
     });
     const row = s.expenses.find((r) => r.line.id === "Comida")!;
     expect(row.envelope!.remaining).toBe(-100000);
@@ -338,16 +345,39 @@ describe("renglón conectado a una categoría", () => {
     expect(s.available).toBe(1300000);
   });
 
-  it("los servicios suman al renglón de su categoría", () => {
+  it("los vencimientos previstos no suman al gastado", () => {
     const s = computeBudget({
       ...base,
       cardsLoans: 0,
-      categorySpend: { "cat-serv": { inCards: 0, outside: 85000 } },
+      categorySpend: {
+        "cat-serv": {
+          inCards: 0,
+          items: [],
+          planned: [{ key: "bill:x", type: "bill", name: "Gas", detail: "", amount: 85000, date: "2026-03-10" }],
+        },
+      },
     });
     const row = s.expenses.find((r) => r.line.id === "Servicios")!;
-    expect(row.amount).toBe(85000);
-    expect(row.envelope).toEqual({ budget: 0, spent: 85000, remaining: -85000 });
-    expect(s.available).toBe(2000000 - 600000 - 85000);
+    expect(row.amount).toBe(0);
+    expect(row.envelope).toEqual({ budget: 0, spent: 0, remaining: 0 });
+    expect(s.available).toBe(2000000 - 600000);
+  });
+
+  it("un renglón con varias categorías suma todas, sin repetir un consumo", () => {
+    const hogar = line("Hogar", "expense", 300000, { category_ids: ["cat-serv", "cat-exp"] });
+    const shared = spendOf(50000).items[0];
+    const s = computeBudget({
+      ...base,
+      lines: [line("Sueldo", "income", 2000000), hogar],
+      cardsLoans: 0,
+      categorySpend: {
+        "cat-serv": { inCards: 50000, items: [shared], planned: [] },
+        // El mismo consumo (ej. subcategoría que también suma a la madre).
+        "cat-exp": { inCards: 70000, items: [shared, spendOf(20000).items[0]], planned: [] },
+      },
+    });
+    const row = s.expenses.find((r) => r.line.id === "Hogar")!;
+    expect(row.envelope).toEqual({ budget: 300000, spent: 70000, remaining: 230000 });
   });
 });
 
@@ -414,11 +444,12 @@ describe("computeCategorySpend", () => {
       months: [],
     });
     // Compra 10/03 → cierra 23/03 → vence 05/04.
-    expect(out["2026-04"]["cat-comida"]).toEqual({ inCards: 10000, outside: 0 });
+    expect(out["2026-04"]["cat-comida"].inCards).toBe(10000);
+    expect(out["2026-04"]["cat-comida"].planned).toEqual([]);
     expect(out["2026-03"]?.["cat-comida"]).toBeUndefined();
   });
 
-  it("servicios: en efectivo en su mes, con tarjeta cuando vence el resumen", () => {
+  it("vencimientos previstos: en efectivo en su mes, con tarjeta cuando vence el resumen", () => {
     const out = computeCategorySpend({
       categoryIds: ["cat-serv"],
       cards: [card],
@@ -427,9 +458,38 @@ describe("computeCategorySpend", () => {
       payments: [{ bill_id: "b", month: "2026-02", paid_date: "2026-02-09", amount: 32000 }],
       months: ["2026-03", "2026-04"],
     });
+    const sum = (xs: { amount: number }[]) => xs.reduce((s, x) => s + x.amount, 0);
+    // Nada suma al gastado: son previstos.
+    expect(out["2026-03"]["cat-serv"].inCards).toBe(0);
     // Luz en efectivo: toma lo último pagado (32.000).
-    expect(out["2026-03"]["cat-serv"].outside).toBe(32000 + 0);
+    expect(sum(out["2026-03"]["cat-serv"].planned)).toBe(32000);
     // Gas con tarjeta: vence 10/03 → resumen que vence 05/04 (más la luz de abril).
-    expect(out["2026-04"]["cat-serv"].outside).toBe(32000 + 20000);
+    expect(sum(out["2026-04"]["cat-serv"].planned)).toBe(32000 + 20000);
+  });
+
+  it("vencimiento con su consumo cargado: suma el consumo, sale de previsto", () => {
+    const bills = [
+      bill({ id: "tel", name: "Telecom Personal", amount: 40000, card_id: "visa" }),
+      bill({ id: "gas", name: "Metrogas", amount: 20000, card_id: "visa" }),
+    ];
+    const expenses = [
+      expense({ id: "c1", description: "Telecom Personal", category_id: "cat-serv", installment_amount: 41000, expense_date: "2026-03-08" }),
+    ];
+    const links = matchBillExpenses({ bills, payments: [], expenses, cards: [card], months: ["2026-03"] });
+    expect(links.get("tel:2026-03")?.expenseId).toBe("c1");
+    expect(links.has("gas:2026-03")).toBe(false);
+    const out = computeCategorySpend({
+      categoryIds: ["cat-serv"],
+      cards: [card],
+      expenses,
+      bills,
+      payments: [],
+      months: ["2026-03"],
+      links,
+    });
+    const april = out["2026-04"]["cat-serv"];
+    // Sólo el consumo suma; Metrogas queda previsto y no suma.
+    expect(april.inCards).toBe(41000);
+    expect(april.planned.map((p) => p.name)).toEqual(["Metrogas"]);
   });
 });

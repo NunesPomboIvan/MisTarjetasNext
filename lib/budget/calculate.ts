@@ -10,6 +10,8 @@
  * destinos marcados como inversión; en dólares, dividido el TC del mes.
  */
 import type { BudgetLine, Credit, Currency } from "@/lib/supabase/database.types";
+import type { CategorySpend } from "@/lib/budget/categories";
+import { lineCategoryIds, lineSpend } from "@/lib/budget/line-categories";
 
 export interface BudgetRow {
   line: BudgetLine;
@@ -22,9 +24,10 @@ export interface BudgetRow {
   /** Sólo destinos: porcentaje del disponible. */
   pct?: number;
   /**
-   * Renglón conectado a una categoría: lo presupuestado, lo gastado y lo que
-   * queda. `amount` es lo que resta del disponible: lo que queda por gastar
-   * más los servicios (los consumos de tarjeta ya están en Tarjetas).
+   * Renglón conectado a categorías: lo presupuestado, lo gastado (sólo
+   * consumos de tarjeta) y lo que queda. `amount` es lo que resta del
+   * disponible: lo que queda por gastar (lo gastado ya está en Tarjetas). Los
+   * vencimientos sin consumo cargado son parte de lo que queda por gastar.
    */
   envelope?: { budget: number; spent: number; remaining: number };
 }
@@ -58,8 +61,8 @@ interface BudgetParams {
   cardsLoans: number;
   /** ARS por 1 USD. null = sin TC (los USD cuentan 0). */
   rate: number | null;
-  /** Gastado del mes por categoría (renglones conectados a una). */
-  categorySpend?: Record<string, { inCards: number; outside: number }>;
+  /** Gastado del mes por categoría (renglones conectados a alguna). */
+  categorySpend?: Record<string, CategorySpend>;
 }
 
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
@@ -83,13 +86,12 @@ export function computeBudget({
     .map((line): BudgetRow => {
       const custom = monthValues.has(line.id);
       const planned = custom ? monthValues.get(line.id)! : Number(line.default_amount);
-      // Gasto en pesos conectado a una categoría: lo gastado le va restando.
-      if (line.category_id && line.kind === "expense" && line.currency === "ARS") {
-        const spend = categorySpend[line.category_id] ?? { inCards: 0, outside: 0 };
-        const spent = spend.inCards + spend.outside;
-        // Lo que falta gastar + los servicios (no se restan en otro lado). Lo
-        // de tarjeta ya está en "Tarjetas y préstamos": no se cuenta dos veces.
-        const amount = Math.max(planned - spent, 0) + spend.outside;
+      // Gasto en pesos conectado a categorías: lo gastado le va restando.
+      if (lineCategoryIds(line).length > 0 && line.kind === "expense" && line.currency === "ARS") {
+        const spent = lineSpend(line, categorySpend).inCards;
+        // Lo que falta gastar. Lo de tarjeta ya está en "Tarjetas y
+        // préstamos": no se cuenta dos veces.
+        const amount = Math.max(planned - spent, 0);
         return {
           line,
           amount,

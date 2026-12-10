@@ -7,6 +7,7 @@ import { sameLineName, validateBudgetEntry, validateBudgetLine } from "@/lib/bud
 import type { BudgetLine, BudgetLineKind, Currency } from "@/lib/supabase/database.types";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { forActiveTitular } from "@/lib/titulares/filter";
+import { categoriesTakenByOtherLines, inputCategoryIds } from "@/lib/budget/line-categories";
 
 export type BudgetResult = { success: true } | { success: false; error: string };
 
@@ -64,18 +65,40 @@ export interface BudgetLineInput {
   default_amount: number;
   is_investment: boolean;
   /**
-   * Categoría conectada (sólo gastos en pesos): lo gastado le resta.
-   * undefined = no se toca (sin la migración 0023 la columna no existe).
+   * Categorías conectadas (sólo gastos en pesos): lo gastado en cualquiera de
+   * ellas le resta. undefined = no se toca (sin la migración 0023 la columna
+   * no existe).
    */
-  category_id?: string | null;
+  category_ids?: string[];
 }
 
-/** La categoría sólo aplica a gastos en pesos. */
-function lineCategory(input: BudgetLineInput) {
-  if (input.category_id === undefined) return {};
-  return {
-    category_id: input.kind === "expense" && input.currency === "ARS" ? input.category_id : null,
-  };
+const MISSING_0028 =
+  "Para elegir varias categorías en un renglón falta aplicar la migración 0028 en Supabase";
+
+/**
+ * Guarda el renglón con sus categorías: category_ids (migración 0028) y la
+ * primera en category_id. Sin la 0028 sólo se puede guardar una.
+ */
+async function writeLine(
+  write: (cats: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }>,
+  input: BudgetLineInput
+): Promise<{ message: string } | null> {
+  const ids = inputCategoryIds(input);
+  if (ids === undefined) return (await write({})).error;
+  const { error } = await write({ category_id: ids[0] ?? null, category_ids: ids });
+  if (!error || !/category_ids/.test(error.message)) return error;
+  if (ids.length > 1) return { message: MISSING_0028 };
+  return (await write({ category_id: ids[0] ?? null })).error;
+}
+
+/** Una categoría puede estar en un solo renglón (para no contar dos veces). */
+function categoryConflict(input: BudgetLineInput, lines: BudgetLine[], lineId: string | null) {
+  const taken = categoriesTakenByOtherLines(lines, lineId);
+  for (const id of inputCategoryIds(input) ?? []) {
+    const other = taken.get(id);
+    if (other) return `Esa categoría ya está en "${other}"`;
+  }
+  return null;
 }
 
 // Compartida con el cliente (cambios optimistas).
@@ -89,19 +112,25 @@ export async function createBudgetLine(input: BudgetLineInput): Promise<BudgetRe
 
   // Al final de la lista (del titular activo).
   const { lines, owner } = await titularLines(supabase, userId);
+  const conflict = categoryConflict(input, lines, null);
+  if (conflict) return { success: false, error: conflict };
   const last = Math.max(-1, ...lines.map((l) => l.sort_order));
 
-  const { error } = await supabase.from("budget_lines").insert({
-    user_id: userId,
-    ...owner,
-    name: input.name.trim(),
-    kind: input.kind,
-    currency: input.currency,
-    default_amount: input.default_amount,
-    is_investment: input.kind === "allocation" && input.is_investment,
-    ...lineCategory(input),
-    sort_order: last + 1,
-  });
+  const error = await writeLine(
+    (cats) =>
+      supabase.from("budget_lines").insert({
+        user_id: userId,
+        ...owner,
+        name: input.name.trim(),
+        kind: input.kind,
+        currency: input.currency,
+        default_amount: input.default_amount,
+        is_investment: input.kind === "allocation" && input.is_investment,
+        ...cats,
+        sort_order: last + 1,
+      }),
+    input
+  );
   return done(error);
 }
 
@@ -111,18 +140,26 @@ export async function updateBudgetLine(id: string, input: BudgetLineInput): Prom
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
-  const { error } = await supabase
-    .from("budget_lines")
-    .update({
-      name: input.name.trim(),
-      kind: input.kind,
-      currency: input.currency,
-      default_amount: input.default_amount,
-      is_investment: input.kind === "allocation" && input.is_investment,
-      ...lineCategory(input),
-    })
-    .eq("id", id)
-    .eq("user_id", userId);
+  const { lines } = await titularLines(supabase, userId);
+  const conflict = categoryConflict(input, lines, id);
+  if (conflict) return { success: false, error: conflict };
+
+  const error = await writeLine(
+    (cats) =>
+      supabase
+        .from("budget_lines")
+        .update({
+          name: input.name.trim(),
+          kind: input.kind,
+          currency: input.currency,
+          default_amount: input.default_amount,
+          is_investment: input.kind === "allocation" && input.is_investment,
+          ...cats,
+        })
+        .eq("id", id)
+        .eq("user_id", userId),
+    input
+  );
   return done(error);
 }
 

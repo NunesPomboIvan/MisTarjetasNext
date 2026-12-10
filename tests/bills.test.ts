@@ -5,6 +5,8 @@ import {
   billDueDateKey,
   billsForMonth,
   cardBillCharges,
+  matchBillExpenses,
+  similarBillName,
 } from "@/lib/bills";
 import type { Bill, Card } from "@/lib/supabase/database.types";
 import type { PeriodDetailCard } from "@/lib/vencimientos";
@@ -130,5 +132,87 @@ describe("servicios con tarjeta", () => {
   it("los de efectivo y en dólares no van a la tarjeta", () => {
     expect(cardBillCharges([bill({ id: "gas" })], [], [card], ["2026-04"])).toEqual([]);
     expect(cardBillCharges([{ ...luz, currency: "USD" }], [], [card], ["2026-04"])).toEqual([]);
+  });
+});
+
+describe("vencimientos con tarjeta: pagado / borrado de un mes", () => {
+  const card = {
+    id: "icbc",
+    name: "ICBC",
+    close_date: "2026-01-23",
+    due_date: "2026-01-05",
+    date_overrides: null,
+  } as unknown as Card;
+  const tel = bill({ id: "tel", name: "Telecom Personal", card_id: "icbc", category_id: "serv" } as Partial<Bill>);
+  const expense = (p: Record<string, unknown>) =>
+    ({
+      id: "e1",
+      card_id: "icbc",
+      category_id: "serv",
+      description: "Personal",
+      installments: 1,
+      installment_amount: 1000,
+      installment_amounts: null,
+      recurring: false,
+      expense_date: "2026-04-08",
+      currency: "ARS",
+      exchange_rate: null,
+      excluded_installments: [],
+      next_period: null,
+      ...p,
+    }) as never;
+
+  it("arranca como No pagado y lo deja pagado el consumo cargado", () => {
+    expect(billsForMonth([tel], [], "2026-04")[0].paid).toBe(false);
+    const links = matchBillExpenses({
+      bills: [tel],
+      payments: [],
+      expenses: [expense({})],
+      cards: [card],
+      months: ["2026-04"],
+    });
+    const [o] = billsForMonth([tel], [], "2026-04", links);
+    expect(o.paid).toBe(true);
+    expect(o.paidDate).toBe("2026-04-08");
+    // Sin el consumo (borrado) vuelve a No pagado.
+    expect(billsForMonth([tel], [], "2026-04", new Map())[0].paid).toBe(false);
+  });
+
+  it("no vincula si cambia la tarjeta, la categoría o el nombre", () => {
+    const run = (p: Record<string, unknown>) =>
+      matchBillExpenses({ bills: [tel], payments: [], expenses: [expense(p)], cards: [card], months: ["2026-04"] }).size;
+    expect(run({ card_id: "otra" })).toBe(0);
+    expect(run({ category_id: "comida" })).toBe(0);
+    expect(run({ description: "Supermercado" })).toBe(0);
+    expect(run({})).toBe(1);
+  });
+
+  it("un consumo paga un solo vencimiento", () => {
+    const tel2 = { ...tel, id: "tel2" };
+    const links = matchBillExpenses({
+      bills: [tel, tel2],
+      payments: [],
+      expenses: [expense({})],
+      cards: [card],
+      months: ["2026-04"],
+    });
+    expect(links.size).toBe(1);
+  });
+
+  it("solo este mes: saltea esa ocurrencia y deja el resto de la serie", () => {
+    const payments = [{ bill_id: "tel", month: "2026-04", paid_date: null, amount: null, skipped: true }];
+    expect(billsForMonth([tel], payments, "2026-03")).toHaveLength(1);
+    expect(billsForMonth([tel], payments, "2026-04")).toHaveLength(0);
+    expect(billsForMonth([tel], payments, "2026-05")).toHaveLength(1);
+  });
+});
+
+describe("similarBillName", () => {
+  it("compara sin tildes ni mayúsculas, por palabras enteras", () => {
+    expect(similarBillName("Telecom Personal", "personal")).toBe(true);
+    expect(similarBillName("AySA", "Aysa")).toBe(true);
+    expect(similarBillName("Metrogas", "Metrogas SA")).toBe(true);
+    expect(similarBillName("Gas", "Metrogas")).toBe(false);
+    expect(similarBillName("Luz", "Luz")).toBe(true);
   });
 });

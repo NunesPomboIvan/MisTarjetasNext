@@ -32,7 +32,8 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetLine } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import { CategorySelect } from "@/components/shared/category-select";
+import { nestCategories } from "@/lib/categories";
+import { categoriesTakenByOtherLines, lineCategoryIds } from "@/lib/budget/line-categories";
 import type { BudgetLine, BudgetLineKind, Category } from "@/lib/supabase/database.types";
 
 const KINDS: { value: BudgetLineKind; title: string; help: string }[] = [
@@ -52,11 +53,14 @@ export function BudgetLinesEditor({
   lines: serverLines,
   categories,
   canPickCategory,
+  canPickMultiple,
 }: {
   lines: BudgetLine[];
   categories: Category[];
   /** false si falta la migración 0023 (categorías en el presupuesto). */
   canPickCategory: boolean;
+  /** false si falta la migración 0028: una sola categoría por renglón. */
+  canPickMultiple: boolean;
 }) {
   const categoryById = new Map(categories.map((c) => [c.id, c]));
   const [lines, mutate] = useOptimisticPatches<BudgetLine[], BudgetLinesPatch>(
@@ -125,9 +129,12 @@ export function BudgetLinesEditor({
                     <span className="block truncate text-[12px] text-muted-foreground">
                       Fijo: {formatCurrency(Number(line.default_amount), line.currency)}
                       {line.is_investment ? " · Inversión" : ""}
-                      {line.category_id && categoryById.has(line.category_id)
-                        ? ` · ${categoryById.get(line.category_id)!.emoji} ${categoryById.get(line.category_id)!.name}`
-                        : ""}
+                      {(() => {
+                        const cats = lineCategoryIds(line).flatMap((id) => categoryById.get(id) ?? []);
+                        if (cats.length === 0) return "";
+                        if (cats.length === 1) return ` · ${cats[0].emoji} ${cats[0].name}`;
+                        return ` · ${cats.map((c) => c.name).join(" · ")}`;
+                      })()}
                     </span>
                   </button>
                   <IconBtn label="Subir" disabled={pending || i === 0} onClick={() => move(k.value, i, -1)}>
@@ -160,11 +167,64 @@ export function BudgetLinesEditor({
         editing={editing}
         categories={categories}
         canPickCategory={canPickCategory}
+        canPickMultiple={canPickMultiple}
+        takenBy={categoriesTakenByOtherLines(lines, editing?.line?.id ?? null)}
         onSave={save}
         onDelete={remove}
         onClose={() => setEditing(null)}
       />
     </>
+  );
+}
+
+/**
+ * Selección de categorías en chips (cada madre seguida de sus subcategorías).
+ * Las que ya usa otro renglón aparecen deshabilitadas con su nombre.
+ */
+function CategoryChips({
+  categories,
+  selected,
+  takenBy,
+  multiple,
+  onChange,
+}: {
+  categories: Category[];
+  selected: string[];
+  takenBy: Map<string, string>;
+  multiple: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const chosen = new Set(selected);
+  function toggle(id: string) {
+    if (chosen.has(id)) onChange(selected.filter((s) => s !== id));
+    else onChange(multiple ? [...selected, id] : [id]);
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {nestCategories(categories).map(({ category: c, depth }) => {
+        const other = takenBy.get(c.id);
+        const active = chosen.has(c.id);
+        return (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={active}
+            disabled={other != null && !active}
+            onClick={() => toggle(c.id)}
+            className={cn(
+              fieldOption(active),
+              "px-2.5 py-1.5 text-[12.5px] disabled:cursor-not-allowed disabled:opacity-45",
+              depth ? "font-medium" : undefined
+            )}
+          >
+            {c.emoji} {c.name}
+            {other != null && !active ? (
+              <span className="font-normal"> — en {other}</span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -196,6 +256,8 @@ function LineSheet({
   editing,
   categories,
   canPickCategory,
+  canPickMultiple,
+  takenBy,
   onSave,
   onDelete,
   onClose,
@@ -203,6 +265,9 @@ function LineSheet({
   editing: Editing;
   categories: Category[];
   canPickCategory: boolean;
+  canPickMultiple: boolean;
+  /** Categoría → renglón que ya la usa (no se puede elegir en otro). */
+  takenBy: Map<string, string>;
   onSave: (line: BudgetLine | null, input: BudgetLineInput) => void;
   onDelete: (line: BudgetLine) => void;
   onClose: () => void;
@@ -216,7 +281,7 @@ function LineSheet({
     default_amount: line ? Number(line.default_amount) : 0,
     is_investment: line?.is_investment ?? false,
     // Sin la migración 0023 no se manda (la columna no existe).
-    category_id: canPickCategory ? (line?.category_id ?? null) : undefined,
+    category_ids: canPickCategory ? (line ? lineCategoryIds(line) : []) : undefined,
   });
   const set = (patch: Partial<BudgetLineInput>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -308,16 +373,18 @@ function LineSheet({
 
             {canPickCategory && form.kind === "expense" && form.currency === "ARS" && (
               <div className="space-y-1.5">
-                <Label htmlFor="line-category">Categoría (opcional)</Label>
+                <Label>{canPickMultiple ? "Categorías (opcional)" : "Categoría (opcional)"}</Label>
                 <p className="text-[12px] text-muted-foreground">
-                  Lo que gastes en esa categoría (consumos de tarjeta, en el mes en que vence el
-                  resumen, y servicios) le va restando al monto. Ej: Comida, $600.000.
+                  Lo que gastes con tarjeta en {canPickMultiple ? "esas categorías" : "esa categoría"}{" "}
+                  (en el mes en que vence el resumen) le va restando al monto. Ej: Hogar con
+                  Servicios + Expensas.
                 </p>
-                <CategorySelect
-                  id="line-category"
+                <CategoryChips
                   categories={categories}
-                  value={form.category_id ?? null}
-                  onChange={(id) => set({ category_id: id })}
+                  selected={form.category_ids ?? []}
+                  takenBy={takenBy}
+                  multiple={canPickMultiple}
+                  onChange={(ids) => set({ category_ids: ids })}
                 />
               </div>
             )}

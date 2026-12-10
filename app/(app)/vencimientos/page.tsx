@@ -5,7 +5,7 @@ import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { SectionHeader } from "@/components/shared/section-header";
 import { BillsView, type MonthDues } from "@/components/bills/bills-view";
-import { addCardBillsToDues, cardBillCharges, type BillPaymentRow } from "@/lib/bills";
+import { matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
 import type {
   Bill,
   Card,
@@ -61,7 +61,8 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     { error: categoryColumnError },
   ] = await Promise.all([
     supabase.from("bills").select("*").eq("user_id", userId).order("due_day").order("name"),
-    supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
+    // Con "*": la columna skipped (migración 0028) viene sólo si existe.
+    supabase.from("bill_payments").select("*").eq("user_id", userId),
     cardsQuery,
     supabase.from("expenses").select("*").eq("user_id", userId),
     loansQuery,
@@ -100,19 +101,25 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     monthKeys
   );
 
-  // Servicios con tarjeta: suman al resumen que los cobra (el mes siguiente).
+  // Servicios con tarjeta: NO son débito automático. Se pagan cargando el
+  // consumo en la tarjeta (que ya suma a su resumen); el consumo que coincide
+  // deja pagado al vencimiento.
   const allBills = (bills ?? []) as Bill[];
   const payments = (billPayments ?? []) as BillPaymentRow[];
   const allCards = (cards ?? []) as Card[];
   const today = formatDate(now, "yyyy-MM-dd");
-  addCardBillsToDues(
-    dues,
-    // Un mes antes de la ventana: lo de ese mes vence en el primero.
-    cardBillCharges(allBills, payments, allCards, [shiftMonthKey(monthKeys[0], -1), ...monthKeys]),
-    allCards,
-    paidCardPeriods,
-    today
-  );
+  const links = matchBillExpenses({
+    bills: allBills,
+    payments,
+    expenses: (expenses ?? []) as Expense[],
+    cards: allCards,
+    months: monthKeys,
+    parentOf: new Map(
+      ((categories ?? []) as Category[])
+        .filter((c) => c.parent_id)
+        .map((c) => [c.id, c.parent_id!] as const)
+    ),
+  });
 
   const initialMonth = isMonthKey(m) ? m : currentMonth;
 
@@ -128,6 +135,7 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
       <BillsView
         bills={allBills}
         payments={payments}
+        links={Object.fromEntries(links)}
         dues={dues}
         cards={allCards.map((c) => ({ id: c.id, name: c.bank || c.name, lastFour: c.last_four }))}
         canPickCard={!billsError && !cardColumnError}

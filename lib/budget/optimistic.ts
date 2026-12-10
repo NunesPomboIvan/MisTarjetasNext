@@ -14,6 +14,7 @@ import type { BudgetLineInput } from "@/actions/budget";
 import type { CreditInput } from "@/actions/credits";
 import { sameLineName } from "@/lib/budget/validate";
 import { toArsAmount } from "@/lib/budget/calculate";
+import { inputCategoryIds } from "@/lib/budget/line-categories";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import type { BudgetLine, BudgetLineKind, Currency } from "@/lib/supabase/database.types";
 
@@ -97,10 +98,11 @@ const nextSortOrder = (lines: BudgetLine[]) =>
 function tempLine(
   id: string,
   input: Pick<BudgetLine, "name" | "kind" | "currency" | "default_amount" | "is_investment"> & {
-    category_id?: string | null;
+    category_ids?: string[];
   },
   lines: BudgetLine[]
 ): BudgetLine {
+  const cats = inputCategoryIds(input) ?? [];
   return {
     id,
     user_id: "",
@@ -111,8 +113,8 @@ function tempLine(
     is_investment: input.kind === "allocation" && input.is_investment,
     sort_order: nextSortOrder(lines),
     archived: false,
-    category_id:
-      input.kind === "expense" && input.currency === "ARS" ? (input.category_id ?? null) : null,
+    category_id: cats[0] ?? null,
+    category_ids: cats,
     created_at: new Date().toISOString(),
   };
 }
@@ -283,14 +285,10 @@ export function applyBudgetLinesPatch(lines: BudgetLine[], patch: BudgetLinesPat
               currency: patch.input.currency,
               default_amount: patch.input.default_amount,
               is_investment: patch.input.kind === "allocation" && patch.input.is_investment,
-              ...(patch.input.category_id !== undefined
-                ? {
-                    category_id:
-                      patch.input.kind === "expense" && patch.input.currency === "ARS"
-                        ? patch.input.category_id
-                        : null,
-                  }
-                : {}),
+              ...(() => {
+                const cats = inputCategoryIds(patch.input);
+                return cats === undefined ? {} : { category_id: cats[0] ?? null, category_ids: cats };
+              })(),
             }
           : l
       );

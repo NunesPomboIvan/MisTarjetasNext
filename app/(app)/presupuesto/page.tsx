@@ -15,7 +15,8 @@ import { GreetingBar } from "@/components/shared/greeting-bar";
 import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import { computeCategorySpend } from "@/lib/budget/categories";
-import { billsForMonth, type BillPaymentRow } from "@/lib/bills";
+import { billsForMonth, matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
+import { lineCategoryIds } from "@/lib/budget/line-categories";
 import { budgetStartMonth } from "@/lib/budget/settled";
 import type {
   Bill,
@@ -108,7 +109,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     supabase.from("loan_installments").select("*").eq("user_id", userId),
     // Servicios de Vencimientos (para los renglones conectados a categorías).
     supabase.from("bills").select("*").eq("user_id", userId),
-    supabase.from("bill_payments").select("bill_id, month, paid_date, amount").eq("user_id", userId),
+    // Con "*": la columna skipped (migración 0028) viene sólo si existe.
+    supabase.from("bill_payments").select("*").eq("user_id", userId),
     // Resúmenes de tarjeta pagados: para saber si el mes actual ya está saldado.
     supabase
       .from("card_period_payments")
@@ -197,21 +199,40 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       detail: budgetCreditDetail(o.credit),
     }));
 
-  // Lo gastado por categoría y mes, para los renglones conectados a una
+  // Vencimientos con tarjeta ya pagados con un consumo cargado: no van a
+  // "Previsto" (y no se cuentan dos veces).
+  const allCategories = (categories ?? []) as Category[];
+  // Sin la migración 0024 no hay subcategorías: el mapa queda vacío.
+  const parentOf = new Map(
+    allCategories.filter((c) => c.parent_id).map((c) => [c.id, c.parent_id!] as const)
+  );
+  const allBills = (bills ?? []) as Bill[];
+  const payments = (billPayments ?? []) as BillPaymentRow[];
+  const spendMonths = Array.from({ length: 73 }, (_, i) => shiftMonthKey(today, i - 36));
+  const billLinks = matchBillExpenses({
+    bills: allBills,
+    payments,
+    expenses: (expenses ?? []) as Expense[],
+    cards: (cards ?? []) as Card[],
+    months: spendMonths,
+    parentOf,
+  });
+  const categoryLabels = Object.fromEntries(
+    allCategories.map((c) => [c.id, c.name] as const)
+  );
+
+  // Lo gastado por categoría y mes, para los renglones conectados a alguna
   // (sin la migración 0023 no hay ninguno y no se calcula nada).
   const categorySpendByMonth = computeCategorySpend({
-    categoryIds: [...new Set(allLines.map((l) => l.category_id).filter((id): id is string => !!id))],
+    categoryIds: [...new Set(allLines.flatMap((l) => lineCategoryIds(l)))],
     cards: (cards ?? []) as Card[],
     expenses: (expenses ?? []) as Expense[],
-    bills: (bills ?? []) as Bill[],
-    payments: (billPayments ?? []) as BillPaymentRow[],
-    months: Array.from({ length: 73 }, (_, i) => shiftMonthKey(today, i - 36)),
-    // Sin la migración 0024 no hay subcategorías: el mapa queda vacío.
-    parentOf: new Map(
-      ((categories ?? []) as Category[])
-        .filter((c) => c.parent_id)
-        .map((c) => [c.id, c.parent_id!] as const)
-    ),
+    bills: allBills,
+    payments,
+    months: spendMonths,
+    parentOf,
+    links: billLinks,
+    categoryLabel: new Map(Object.entries(categoryLabels)),
   });
 
   // Sin ?m=, abre en el mes actual; si ya se pagó todo lo que vence en él,
@@ -231,12 +252,11 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         },
         [today]
       )[today];
-      const cardIds = new Set(activeCards.map((c) => c.id));
-      // Los servicios pagados con tarjeta se pagan con el resumen.
-      const cashBills = ((bills ?? []) as Bill[]).filter((b) => !b.card_id || !cardIds.has(b.card_id));
+      // Todos los vencimientos se pagan aparte (con tarjeta no es débito
+      // automático): pagados si se tildaron o ya está el consumo.
       return budgetStartMonth(today, {
         cardsLoans: [...dues.cards, ...dues.loans],
-        bills: billsForMonth(cashBills, (billPayments ?? []) as BillPaymentRow[], today),
+        bills: billsForMonth(allBills, payments, today, billLinks),
         debts: budgetCredits.filter((c) => c.kind === "debt" && c.month === today),
       });
     })();
@@ -258,6 +278,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         credits={budgetCredits}
         cardsLoansByMonth={cardsLoansByMonth}
         categorySpendByMonth={categorySpendByMonth}
+        categoryLabels={categoryLabels}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
         otherTitulares={titulares

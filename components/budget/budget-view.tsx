@@ -41,7 +41,8 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetEntry } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { CategorySpendByMonth, CategorySpendItem } from "@/lib/budget/categories";
+import type { CategorySpend, CategorySpendByMonth, CategorySpendItem } from "@/lib/budget/categories";
+import { lineCategoryIds, lineSpend } from "@/lib/budget/line-categories";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
@@ -57,8 +58,10 @@ interface BudgetViewProps {
   credits: BudgetCredit[];
   /** Tarjetas + préstamos que vencen en cada mes. */
   cardsLoansByMonth: Record<string, number>;
-  /** Gastado por categoría en cada mes (renglones conectados a una). */
+  /** Gastado por categoría en cada mes (renglones conectados a alguna). */
   categorySpendByMonth?: CategorySpendByMonth;
+  /** id de categoría → nombre (renglones con varias categorías). */
+  categoryLabels?: Record<string, string>;
   /** TC propio de cada mes que lo tenga. */
   rateByMonth: Record<string, number>;
   globalRate: number | null;
@@ -91,6 +94,7 @@ export function BudgetView({
   credits: serverCredits,
   cardsLoansByMonth,
   categorySpendByMonth,
+  categoryLabels = {},
   rateByMonth: serverRates,
   globalRate,
   otherTitulares,
@@ -274,7 +278,13 @@ export function BudgetView({
           sign="−"
         />
         {expenses.map((r) => (
-          <LineRow key={r.line.id} row={r} sign="−" onClick={() => editLine(r)} />
+          <LineRow
+            key={r.line.id}
+            row={r}
+            sign="−"
+            categories={lineCategoriesLabel(r.line, categoryLabels)}
+            onClick={() => editLine(r)}
+          />
         ))}
         <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
         {/* Deudas: a quién le debés este mes, con el detalle chico abajo. */}
@@ -329,11 +339,12 @@ export function BudgetView({
         onSaveAmount={saveAmount}
         onSaveRate={saveRate}
         onClose={() => setEditing(null)}
-        items={
-          editing?.kind === "line" && editing.row.envelope && editing.row.line.category_id
-            ? (categorySpendByMonth?.[month]?.[editing.row.line.category_id]?.items ?? [])
+        spend={
+          editing?.kind === "line" && editing.row.envelope
+            ? lineSpend(editing.row.line, categorySpendByMonth?.[month])
             : undefined
         }
+        multiCategory={editing?.kind === "line" && lineCategoryIds(editing.row.line).length > 1}
       />
 
       <NewCreditSheet
@@ -600,11 +611,19 @@ function signed(amount: string, sign?: "+" | "−", isZero?: boolean) {
   return sign === "−" && !isZero ? `− ${amount}` : amount;
 }
 
+/** "Servicios · Expensas": sólo si el renglón agrupa más de una categoría. */
+function lineCategoriesLabel(line: BudgetLine, labels: Record<string, string>): string | undefined {
+  const ids = lineCategoryIds(line);
+  if (ids.length < 2) return undefined;
+  return ids.map((id) => labels[id]).filter(Boolean).join(" · ") || undefined;
+}
+
 function LineRow({
   row,
   sign,
   pct,
   share,
+  categories,
   onClick,
 }: {
   row: BudgetRow;
@@ -612,11 +631,14 @@ function LineRow({
   pct?: number;
   /** % del total de ingresos. */
   share?: number;
+  /** Las categorías que agrupa (si son varias). */
+  categories?: string;
   onClick: () => void;
 }) {
   const usd = row.line.currency === "USD";
   const env = row.envelope;
   const subtitle = [
+    categories ?? null,
     // Con categoría: sólo lo gastado; la barra muestra cuánto del total.
     env ? fmtMoney(env.spent) : null,
     usd ? `≈ ${fmtMoney(row.ars)}` : null,
@@ -708,10 +730,13 @@ function AmountSheet({
   onSaveAmount,
   onSaveRate,
   onClose,
-  items,
+  spend,
+  multiCategory,
 }: {
-  /** Renglón con categoría: los consumos que lo componen este mes. */
-  items?: CategorySpendItem[];
+  /** Renglón con categorías: los consumos y vencimientos previstos del mes. */
+  spend?: CategorySpend;
+  /** El renglón agrupa varias categorías: se indica la de cada consumo. */
+  multiCategory?: boolean;
   editing: Editing;
   monthLabel: string;
   customRate: number | null;
@@ -761,7 +786,7 @@ function AmountSheet({
             prefix={row?.line.currency === "USD" ? "u$s" : "$"}
             size="lg"
             // Con la lista de consumos abajo, el teclado la taparía.
-            autoFocus={items == null}
+            autoFocus={spend == null}
           />
 
           {row ? (
@@ -790,7 +815,9 @@ function AmountSheet({
                     : "Volver al monto fijo"}
                 </Button>
               )}
-              {items && <SpendItems items={items} monthLabel={monthLabel} />}
+              {spend && (
+                <SpendItems spend={spend} monthLabel={monthLabel} showCategory={multiCategory} />
+              )}
             </>
           ) : (
             <>
@@ -818,10 +845,32 @@ function AmountSheet({
   );
 }
 
-/** Los consumos que componen lo gastado en un renglón con categoría. */
-function SpendItems({ items, monthLabel }: { items: CategorySpendItem[]; monthLabel: string }) {
+/**
+ * Lo gastado en un renglón con categorías (sólo consumos de tarjeta) y, aparte,
+ * los vencimientos que todavía no tienen consumo cargado: no suman.
+ */
+function SpendItems({
+  spend,
+  monthLabel,
+  showCategory,
+}: {
+  spend: CategorySpend;
+  monthLabel: string;
+  showCategory?: boolean;
+}) {
+  const items = spend.items;
   const sorted = [...items].sort((a, b) => b.amount - a.amount || b.date.localeCompare(a.date));
-  const total = items.reduce((s, i) => s + i.amount, 0);
+  const total = spend.inCards;
+  const planned = [...spend.planned].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const plannedTotal = planned.reduce((s, i) => s + i.amount, 0);
+  const sub = (it: CategorySpendItem) =>
+    [
+      it.type === "card" ? capitalize(formatDate(parseLocalDate(it.date), "d MMM")) : null,
+      it.detail,
+      showCategory ? it.category : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <div className="space-y-2 pt-2">
       <div className="flex items-baseline justify-between px-1">
@@ -830,7 +879,8 @@ function SpendItems({ items, monthLabel }: { items: CategorySpendItem[]; monthLa
       </div>
       {sorted.length === 0 ? (
         <p className="rounded-2xl border border-border px-4 py-3 text-[12.5px] text-muted-foreground">
-          Todavía no hay consumos de esta categoría que venzan este mes.
+          Todavía no hay consumos {showCategory ? "de estas categorías" : "de esta categoría"} que venzan
+          este mes.
         </p>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-border [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
@@ -842,9 +892,7 @@ function SpendItems({ items, monthLabel }: { items: CategorySpendItem[]; monthLa
                     {it.name}
                   </span>
                   <span className="block truncate text-[11.5px] text-muted-foreground">
-                    {it.type === "card"
-                      ? `${capitalize(formatDate(parseLocalDate(it.date), "d MMM"))} · ${it.detail}`
-                      : it.detail}
+                    {sub(it)}
                   </span>
                 </span>
                 <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-foreground">
@@ -872,8 +920,48 @@ function SpendItems({ items, monthLabel }: { items: CategorySpendItem[]; monthLa
           })}
         </div>
       )}
+      {planned.length > 0 && (
+        <>
+          <div className="flex items-baseline justify-between px-1 pt-2">
+            <p className="text-[13px] font-semibold text-muted-foreground">Previsto (sin cargar)</p>
+            <p className="text-[13px] font-semibold tabular-nums text-muted-foreground">
+              {fmtMoney(plannedTotal)}
+            </p>
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-dashed border-border opacity-70 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+            {planned.map((it) => (
+              <div key={it.key} className="flex w-full items-center gap-2 px-4 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-medium text-muted-foreground">
+                    {it.name}
+                  </span>
+                  <span className="block truncate text-[11.5px] text-muted-foreground">
+                    {[
+                      capitalize(formatDate(parseLocalDate(it.date), "d MMM")),
+                      it.detail,
+                      showCategory ? it.category : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </span>
+                <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-muted-foreground">
+                  {fmtMoney(it.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-baseline justify-between px-1">
+            <p className="text-[12px] text-muted-foreground">Gastado + previsto</p>
+            <p className="text-[12px] font-semibold tabular-nums text-muted-foreground">
+              {fmtMoney(total + plannedTotal)}
+            </p>
+          </div>
+        </>
+      )}
       <p className="px-1 text-[11px] text-muted-foreground">
-        Los consumos de tarjeta cuentan en el mes en que vence el resumen.
+        Los consumos de tarjeta cuentan en el mes en que vence el resumen. Los vencimientos no
+        suman: cuando cargás su consumo en la tarjeta, pasan a lo gastado.
       </p>
     </div>
   );

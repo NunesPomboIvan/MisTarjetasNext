@@ -28,7 +28,7 @@ import { resolveTitulares } from "@/lib/titulares/server";
 import { getCurrentPeriod, getNextPayment, parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatDate, nowInArgentina } from "@/lib/utils";
 import { shiftMonthKey } from "@/lib/vencimientos";
-import { billsForMonth } from "@/lib/bills";
+import { billsForMonth, matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
 import { creditsForTitular } from "@/lib/credits/titular";
 import type { Bill, Card, Credit, Expense, Loan, LoanInstallment, Titular } from "@/lib/supabase/database.types";
 
@@ -103,7 +103,7 @@ async function getRowValues(
         .eq("collected", false),
       // Servicios (sin la migración 0020 viene null: no suman).
       supabase.from("bills").select("*").eq("user_id", user.id),
-      supabase.from("bill_payments").select("bill_id, month, paid_date").eq("user_id", user.id),
+      supabase.from("bill_payments").select("*").eq("user_id", user.id),
     ]);
 
   // Créditos / deudas del titular activo (y los enlazados con él).
@@ -139,10 +139,20 @@ async function getRowValues(
   // Servicios impagos de este mes y el que viene (mismo criterio que
   // Finanzas → Vencimientos).
   const thisMonth = formatDate(todayStart, "yyyy-MM");
-  for (const month of [thisMonth, shiftMonthKey(thisMonth, 1)]) {
-    for (const o of billsForMonth((bills ?? []) as Bill[], billPayments ?? [], month)) {
-      // Con tarjeta no se paga aparte: ya cuenta en el vencimiento de la tarjeta.
-      if (o.paid || o.bill.card_id) continue;
+  const billMonths = [thisMonth, shiftMonthKey(thisMonth, 1)];
+  const payments = (billPayments ?? []) as BillPaymentRow[];
+  // Con tarjeta también se pagan aparte (no es débito automático), salvo que
+  // ya esté cargado el consumo.
+  const billLinks = matchBillExpenses({
+    bills: (bills ?? []) as Bill[],
+    payments,
+    expenses: allExpenses,
+    cards: allCards,
+    months: billMonths,
+  });
+  for (const month of billMonths) {
+    for (const o of billsForMonth((bills ?? []) as Bill[], payments, month, billLinks)) {
+      if (o.paid) continue;
       const days = differenceInCalendarDays(parseLocalDate(o.dueDateKey), todayStart);
       if (days < 0) continue;
       if (!nextDue || days < nextDue.days) nextDue = { days, name: o.bill.name.trim() || "Servicio" };
@@ -227,7 +237,6 @@ export default async function MorePage() {
           icon={<CreditCard />}
           color="#0A84FF"
           label="Mis tarjetas"
-          subtitle="Editar, ordenar y archivar"
           value={values.cards}
         />
         <MoreRow
@@ -235,7 +244,6 @@ export default async function MorePage() {
           icon={<CalendarCheck />}
           color="#BF5AF2"
           label="Cierre de tarjetas"
-          subtitle="Cuándo cierra cada una"
           value={values.close}
           last
         />
@@ -247,7 +255,6 @@ export default async function MorePage() {
           icon={<Banknote />}
           color="#30B158"
           label="Mis préstamos"
-          subtitle="Cuotas y saldo pendiente"
           value={values.loans}
           last
         />
@@ -260,14 +267,12 @@ export default async function MorePage() {
           icon={<PiggyBank />}
           color="#0055A4"
           label="Presupuesto"
-          subtitle="Ingresos, gastos e inversión del mes"
         />
         <MoreRow
           href="/vencimientos"
           icon={<ReceiptText />}
           color="#FF9F0A"
           label="Vencimientos"
-          subtitle="Servicios, tarjetas y préstamos a pagar"
           value={values.due}
         />
         <MoreRow
@@ -275,7 +280,6 @@ export default async function MorePage() {
           icon={<HandCoins />}
           color="#FFB020"
           label="Créditos"
-          subtitle="Quién te debe plata"
           value={values.credits}
         />
         <MoreRow
@@ -283,7 +287,6 @@ export default async function MorePage() {
           icon={<HandHelping />}
           color="#FF453A"
           label="Deudas"
-          subtitle="A quién le debés plata"
           value={values.debts}
         />
         <MoreRow
@@ -291,7 +294,6 @@ export default async function MorePage() {
           icon={<TrendingUp />}
           color="#30D158"
           label="Inversiones"
-          subtitle="Lo que tenés invertido, en pesos y dólares"
           last
         />
       </MoreSection>
@@ -303,14 +305,12 @@ export default async function MorePage() {
           icon={<BarChart3 />}
           color="#FF375F"
           label="Estadísticas"
-          subtitle="En qué gastás y cómo evoluciona"
         />
         <MoreRow
           href="/settings/tipo-cambio"
           icon={<DollarSign />}
           color="#32ADE6"
           label="Tipo de cambio"
-          subtitle="Cotización para consumos en dólares"
           last
         />
       </MoreSection>
@@ -322,21 +322,18 @@ export default async function MorePage() {
           icon={<Settings />}
           color="#8E8E93"
           label="Ajustes generales"
-          subtitle="Apariencia, categorías y datos"
         />
         <MoreRow
           href="/security"
           icon={<Shield />}
           color="#5E5CE6"
           label="Privacidad y seguridad"
-          subtitle="Biometría y código PIN"
         />
         <MoreRow
           href="/help"
           icon={<HelpCircle />}
           color="#14B8A6"
           label="Ayuda"
-          subtitle="Cómo usar la app"
           last
         />
       </MoreSection>
@@ -370,7 +367,6 @@ function MoreRow({
   icon,
   color,
   label,
-  subtitle,
   value,
   last,
 }: {
@@ -379,7 +375,6 @@ function MoreRow({
   /** Color del cuadradito del ícono. */
   color: string;
   label: string;
-  subtitle?: string;
   value?: RowValue;
   last?: boolean;
 }) {
@@ -399,23 +394,17 @@ function MoreRow({
         {icon}
       </span>
 
-      {/* Texto + dato + flecha. El separador vive acá para que arranque
-          después del ícono en vez de cruzar toda la fila. */}
+      {/* Título + dato + flecha, en una sola línea (mínimo 44 pt de alto para
+          tocar). El separador vive acá para que arranque después del ícono
+          en vez de cruzar toda la fila. */}
       <span
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-2 py-3 pr-4",
+          "flex min-h-[48px] min-w-0 flex-1 items-center gap-2 py-2.5 pr-4",
           !last && "border-b border-border"
         )}
       >
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium text-foreground">
-            {label}
-          </span>
-          {subtitle && (
-            <span className="block truncate text-[12px] text-muted-foreground">
-              {subtitle}
-            </span>
-          )}
+        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-foreground">
+          {label}
         </span>
         {value && (
           <span

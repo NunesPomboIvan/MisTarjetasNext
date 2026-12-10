@@ -446,6 +446,8 @@ export interface Database {
           titular_id?: string | null;
           /** Categoría conectada (migración 0023): lo gastado le resta. */
           category_id?: string | null;
+          /** Categorías del renglón (migración 0028; sin ella no viene). */
+          category_ids?: string[] | null;
           created_at: string;
         };
         Insert: {
@@ -460,6 +462,7 @@ export interface Database {
           archived?: boolean;
           titular_id?: string | null;
           category_id?: string | null;
+          category_ids?: string[];
           created_at?: string;
         };
         Update: {
@@ -472,6 +475,7 @@ export interface Database {
           archived?: boolean;
           titular_id?: string | null;
           category_id?: string | null;
+          category_ids?: string[];
         };
         Relationships: [];
       };
@@ -684,6 +688,8 @@ export interface Database {
           month: string;
           paid_date: string | null;
           amount: number | null;
+          /** "Eliminar solo este mes" (migración 0028; sin ella no viene). */
+          skipped?: boolean;
           created_at: string;
         };
         Insert: {
@@ -693,11 +699,13 @@ export interface Database {
           month: string;
           paid_date?: string | null;
           amount?: number | null;
+          skipped?: boolean;
           created_at?: string;
         };
         Update: {
           paid_date?: string | null;
           amount?: number | null;
+          skipped?: boolean;
         };
         Relationships: [];
       };

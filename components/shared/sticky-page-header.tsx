@@ -7,9 +7,9 @@ interface StickyPageHeaderProps {
 
 /**
  * Header sticky para pantallas con scroll. Se pega al top del body
- * scrolleable y pinta un velo con degradé detrás (opaco arriba, transparente
- * abajo) para que el contenido scrolleando no se corte de forma brusca, sino
- * que se desvanezca al pasar por debajo. Compensa el `pt-6 px-4` del wrapper
+ * scrolleable con fondo sólido (el de la pantalla): el contenido pasa por
+ * debajo sin verse encimado detrás del título. Sólo por debajo del borde
+ * inferior hay un fundido corto para que no se corte seco. Compensa el `pt-6 px-4` del wrapper
  * de app/(app)/layout (y el safe-area-inset-top del body) con márgenes
  * negativos y aporta su propio padding: así, en reposo queda en el mismo
  * lugar, pero al scrollear cubre también la zona de la status bar/notch en
@@ -24,13 +24,11 @@ export function StickyPageHeader({ children, className }: StickyPageHeaderProps)
         marginTop: "calc(-1 * (env(safe-area-inset-top) + 1.5rem))",
       }}
     >
+      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-background" />
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -bottom-6 -z-10"
-        style={{
-          background:
-            "linear-gradient(to bottom, var(--background) 0%, var(--background) 65%, transparent 100%)",
-        }}
+        className="pointer-events-none absolute inset-x-0 top-full -z-10 h-4"
+        style={{ background: "linear-gradient(to bottom, var(--background), transparent)" }}
       />
       {children}
     </div>

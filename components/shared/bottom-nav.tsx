@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CreditCard, CalendarDays, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,31 @@ export function BottomNav() {
   const NAV_ITEMS = buildNavItems();
   const router = useRouter();
   const { isBlocked, message } = useNavigationBlocker();
+  const navRef = useRef<HTMLElement>(null);
+
+  // Cuánto tapa la barra flotante desde el borde de abajo (barra + botón "+"
+  // que sobresale + safe area del iPhone). El layout lo usa como padding
+  // inferior para que al final del scroll se vea y se pueda tocar todo.
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const root = document.documentElement;
+    const measure = () => {
+      const tops = [nav, ...nav.querySelectorAll<HTMLElement>("[data-bottom-bar], [data-bottom-add]")].map(
+        (el) => el.getBoundingClientRect().top
+      );
+      const covered = Math.max(0, window.innerHeight - Math.min(...tops));
+      root.style.setProperty("--bottom-nav-space", `${Math.ceil(covered)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(nav);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
 
   // Dentro de una tarjeta concreta (detalle o subpáginas, no "nueva") el (+)
   // abre la pantalla de alta con esa tarjeta preseleccionada; en el resto, sin
@@ -44,7 +70,7 @@ export function BottomNav() {
   }
 
   return (
-    <nav data-bottom-nav className="pointer-events-none fixed inset-x-0 bottom-0 z-50 pb-safe">
+    <nav ref={navRef} data-bottom-nav className="pointer-events-none fixed inset-x-0 bottom-0 z-50 pb-safe">
       {/* Telón opaco detrás de toda la zona de la barra: el contenido NO se
           ve por detrás ni en el hueco bajo la barra (incluye el safe area).
           Solo el borde superior tiene unos px de fundido para no cortar seco. */}
@@ -63,6 +89,7 @@ export function BottomNav() {
             type="button"
             onClick={handleAdd}
             aria-label="Agregar"
+            data-bottom-add
             className="tap-target absolute left-1/2 top-0 z-20 flex h-[60px] w-[60px] -translate-x-1/2 -translate-y-[32%] items-center justify-center rounded-[16px] text-white backdrop-blur-xl transition-transform active:scale-95"
             style={{
               background:

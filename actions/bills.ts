@@ -100,6 +100,73 @@ export async function deleteBill(id: string): Promise<BillResult> {
   return done(error);
 }
 
+const MISSING_0028 =
+  "Para eliminar un solo mes falta aplicar la migración 0028 en Supabase";
+
+/**
+ * Elimina un vencimiento que se repite, desde el mes `month` (el de la
+ * ocurrencia elegida, no el mes actual). Los meses anteriores no se tocan.
+ * - "month": sólo esa ocurrencia; la serie sigue igual.
+ * - "following": esa y las siguientes: la serie termina el mes anterior y se
+ *   borra lo cargado de ahí en adelante. Si es el primer mes, no queda nada
+ *   antes y se borra todo.
+ * Los consumos que lo pagaban no se borran: quedan sueltos.
+ */
+export async function deleteBillOccurrence(
+  billId: string,
+  month: string,
+  scope: "month" | "following"
+): Promise<BillResult> {
+  if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const { data: bill, error: billError } = await supabase
+    .from("bills")
+    .select("id, month, recurring, end_month")
+    .eq("id", billId)
+    .eq("user_id", userId)
+    .single();
+  if (billError || !bill) return { success: false, error: billError?.message ?? "No existe" };
+
+  if (!bill.recurring || (scope === "following" && month <= bill.month)) {
+    const { error } = await supabase.from("bills").delete().eq("id", billId).eq("user_id", userId);
+    return done(error);
+  }
+
+  if (scope === "month") {
+    const { error } = await supabase
+      .from("bill_payments")
+      .upsert(
+        { user_id: userId, bill_id: billId, month, paid_date: null, amount: null, skipped: true },
+        { onConflict: "bill_id,month" }
+      );
+    if (error && /skipped/.test(error.message)) return { success: false, error: MISSING_0028 };
+    return done(error);
+  }
+
+  const lastMonth = shiftMonth(month, -1);
+  const { error } = await supabase
+    .from("bills")
+    .update({ end_month: bill.end_month && bill.end_month < lastMonth ? bill.end_month : lastMonth })
+    .eq("id", billId)
+    .eq("user_id", userId);
+  if (error) return done(error);
+  const { error: delError } = await supabase
+    .from("bill_payments")
+    .delete()
+    .eq("bill_id", billId)
+    .eq("user_id", userId)
+    .gte("month", month);
+  return done(delError);
+}
+
+function shiftMonth(key: string, delta: number): string {
+  const [y, m] = key.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /**
  * Marca (o desmarca) como pagado el vencimiento de un mes. `amount` = lo que
  * se pagó (el monto que se veía ese mes): pasa a ser "el último pagado".
