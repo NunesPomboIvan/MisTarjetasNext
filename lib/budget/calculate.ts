@@ -29,7 +29,13 @@ export interface BudgetRow {
    * disponible: lo que queda por gastar (lo gastado ya está en Tarjetas). Los
    * vencimientos sin consumo cargado son parte de lo que queda por gastar.
    */
-  envelope?: { budget: number; spent: number; remaining: number };
+  envelope?: {
+    budget: number;
+    spent: number;
+    remaining: number;
+    /** Vencimientos sin consumo cargado: todavía no suman, pero van a venir. */
+    planned: number;
+  };
 }
 
 export interface BudgetSummary {
@@ -88,7 +94,9 @@ export function computeBudget({
       const planned = custom ? monthValues.get(line.id)! : Number(line.default_amount);
       // Gasto en pesos conectado a categorías: lo gastado le va restando.
       if (lineCategoryIds(line).length > 0 && line.kind === "expense" && line.currency === "ARS") {
-        const spent = lineSpend(line, categorySpend).inCards;
+        const spend = lineSpend(line, categorySpend);
+        const spent = spend.inCards;
+        const plannedBills = spend.planned.reduce((s, p) => s + p.amount, 0);
         // Lo que falta gastar. Lo de tarjeta ya está en "Tarjetas y
         // préstamos": no se cuenta dos veces.
         const amount = Math.max(planned - spent, 0);
@@ -97,7 +105,7 @@ export function computeBudget({
           amount,
           ars: amount,
           custom,
-          envelope: { budget: planned, spent, remaining: planned - spent },
+          envelope: { budget: planned, spent, remaining: planned - spent, planned: plannedBills },
         };
       }
       return { line, amount: planned, ars: toArsAmount(planned, line.currency, rate), custom };

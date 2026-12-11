@@ -51,8 +51,11 @@ export interface CategorySpendItem {
   name: string;
   /** Tarjeta, cuota, "Servicio"… */
   detail: string;
-  /** Su categoría, para los renglones con varias ("🏠 Expensas"). */
+  /** Su categoría, para los renglones con varias ("Expensas"). */
   category?: string;
+  /** Vencimiento previsto: para cargar su consumo con un toque. */
+  categoryId?: string | null;
+  cardId?: string | null;
   amount: number;
   /** Para ordenar (fecha de compra, o vencimiento del servicio). */
   date: string;
@@ -155,6 +158,7 @@ export function computeCategorySpend({
         type: "bill",
         name: o.bill.name,
         detail: "Vencimiento",
+        categoryId: o.bill.category_id ?? null,
         amount: o.amount ?? 0,
         date: o.dueDateKey,
       });
@@ -169,6 +173,8 @@ export function computeCategorySpend({
       key: `bill:${bill.id}:${ch.billMonth}`,
       type: "bill",
       name: bill.name,
+      categoryId: bill.category_id ?? null,
+      cardId: bill.card_id,
       detail: card ? `Vencimiento · ${card.bank || card.name}` : "Vencimiento",
       amount: ch.amount,
       date: `${ch.billMonth}-${String(bill.due_day).padStart(2, "0")}`,

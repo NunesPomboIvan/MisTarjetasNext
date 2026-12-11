@@ -11,9 +11,26 @@ export const metadata = { title: "Nuevo" };
 export default async function NuevoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ card_id?: string; tipo?: string; comprobante?: string }>;
+  searchParams: Promise<{
+    card_id?: string;
+    tipo?: string;
+    comprobante?: string;
+    /** Desde un vencimiento previsto del presupuesto: nombre, monto y categoría. */
+    desc?: string;
+    monto?: string;
+    cat?: string;
+  }>;
 }) {
-  const { card_id, tipo, comprobante } = await searchParams;
+  const { card_id, tipo, comprobante, desc, monto, cat } = await searchParams;
+  const amount = monto != null ? Number(monto) : NaN;
+  const prefill =
+    desc || cat || amount > 0
+      ? {
+          description: desc?.slice(0, 100),
+          amount: amount > 0 ? amount : undefined,
+          categoryId: cat,
+        }
+      : undefined;
   const supabase = await createClient();
   const {
     data: { user },
@@ -66,6 +83,7 @@ export default async function NuevoPage({
       globalRate={globalRate?.rate ?? null}
       mpCommissions={mpCommissions}
       receipt={receipt}
+      prefill={prefill}
     />
   );
 }

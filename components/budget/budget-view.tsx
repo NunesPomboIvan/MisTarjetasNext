@@ -68,6 +68,8 @@ interface BudgetViewProps {
   categorySpendByMonth?: CategorySpendByMonth;
   /** id de categoría → nombre (renglones con varias categorías). */
   categoryLabels?: Record<string, string>;
+  /** Hoy, "YYYY-MM-DD" (Argentina): ritmo del mes y meses ya cerrados. */
+  today: string;
   /** TC propio de cada mes que lo tenga. */
   rateByMonth: Record<string, number>;
   globalRate: number | null;
@@ -101,6 +103,7 @@ export function BudgetView({
   cardsLoansByMonth,
   categorySpendByMonth,
   categoryLabels = {},
+  today,
   rateByMonth: serverRates,
   globalRate,
   otherTitulares,
@@ -189,6 +192,21 @@ export function BudgetView({
   const incomes = s.incomes.filter((r) => r.amount !== 0);
   const expenses = s.expenses.filter(visible);
 
+  // Mes en curso: cuánto pasó (0–1), para comparar con lo gastado.
+  const currentMonth = today.slice(0, 7);
+  const pace =
+    month === currentMonth
+      ? Number(today.slice(8, 10)) / new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()
+      : undefined;
+  // Lo gastado en los 3 meses anteriores, para el renglón que se edita.
+  const history =
+    editing?.kind === "line" && editing.row.envelope
+      ? [1, 2, 3].map((k) => {
+          const m = shiftMonthKey(month, -k);
+          return { month: m, spent: lineSpend(editing.row.line, categorySpendByMonth?.[m]).inCards };
+        })
+      : undefined;
+
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
     setMonth(next);
@@ -248,6 +266,8 @@ export function BudgetView({
         )}
       </section>
 
+      {month < currentMonth && <MonthClosing rows={s.expenses} monthLabel={monthLabel} />}
+
       {/* Las altas van en el "+" de cada sección (antes eran filas "Agregar…"
           que alargaban la lista). Créditos y deudas sólo si hay en el mes. */}
       <BudgetSection
@@ -291,6 +311,7 @@ export function BudgetView({
             row={r}
             sign="−"
             categories={lineCategoriesLabel(r.line, categoryLabels)}
+            pace={pace}
             onClick={() => editLine(r)}
           />
         ))}
@@ -335,6 +356,8 @@ export function BudgetView({
             : undefined
         }
         multiCategory={editing?.kind === "line" && lineCategoryIds(editing.row.line).length > 1}
+        pace={pace}
+        history={history}
       />
 
       <NewCreditSheet
@@ -631,6 +654,7 @@ function LineRow({
   sign,
   pct,
   categories,
+  pace,
   onClick,
 }: {
   row: BudgetRow;
@@ -638,6 +662,8 @@ function LineRow({
   pct?: number;
   /** Las categorías que agrupa (si son varias). */
   categories?: string;
+  /** Mes en curso: cuánto pasó (0–1), marcado en la barra. */
+  pace?: number;
   onClick: () => void;
 }) {
   const usd = row.line.currency === "USD";
@@ -658,20 +684,69 @@ function LineRow({
       negative={sign === "−" && row.amount !== 0}
       pct={pct}
       onClick={onClick}
-      footer={
-        env && env.budget > 0 ? (
-          <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-muted">
-            <span
-              className={cn(
-                "block h-full rounded-full",
-                env.remaining < 0 ? "bg-destructive" : "bg-primary"
-              )}
-              style={{ width: `${Math.min(100, (env.spent / env.budget) * 100)}%` }}
-            />
-          </span>
-        ) : undefined
-      }
+      footer={env && env.budget > 0 ? <SpendBar env={env} pace={pace} /> : undefined}
     />
+  );
+}
+
+/**
+ * Barra del renglón: lo gastado (lleno) y lo previsto sin cargar (suave).
+ * Ámbar si con lo previsto te pasás; rojo si ya te pasaste. La rayita marca
+ * cuánto pasó del mes en curso.
+ */
+function SpendBar({ env, pace }: { env: NonNullable<BudgetRow["envelope"]>; pace?: number }) {
+  const spentPct = Math.min(100, (env.spent / env.budget) * 100);
+  const plannedPct = Math.min(100 - spentPct, (env.planned / env.budget) * 100);
+  const over = env.spent > env.budget;
+  const willOver = !over && env.spent + env.planned > env.budget;
+  return (
+    <span className="relative mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <span
+        className={cn("h-full", over ? "bg-destructive" : willOver ? "bg-[#FF9F0A]" : "bg-primary")}
+        style={{ width: `${spentPct}%` }}
+      />
+      {plannedPct > 0 && (
+        <span
+          className={cn("h-full", willOver ? "bg-[#FF9F0A]/40" : "bg-primary/30")}
+          style={{ width: `${plannedPct}%` }}
+        />
+      )}
+      {pace != null && (
+        <span
+          aria-hidden
+          className="absolute inset-y-0 w-0.5 bg-foreground/50"
+          style={{ left: `calc(${Math.min(100, pace * 100)}% - 1px)` }}
+        />
+      )}
+    </span>
+  );
+}
+
+/**
+ * Mes ya cerrado: cuánto sobró en los renglones con categoría y cuáles se
+ * pasaron. Sólo aparece si hay alguno.
+ */
+function MonthClosing({ rows, monthLabel }: { rows: BudgetRow[]; monthLabel: string }) {
+  const envs = rows.filter((r) => r.envelope && r.envelope.budget > 0);
+  if (envs.length === 0) return null;
+  const over = envs.filter((r) => r.envelope!.remaining < 0);
+  const left = envs.reduce((s, r) => s + Math.max(0, r.envelope!.remaining), 0);
+  return (
+    <section className="space-y-1.5 rounded-[20px] border border-border bg-card px-4 py-3">
+      <p className="text-[12px] font-medium text-muted-foreground">Cómo terminó {monthLabel}</p>
+      <p className="text-[14px] font-semibold text-foreground">
+        {over.length === 0 ? "Ningún renglón se pasó" : `Se pasaron ${over.length} de ${envs.length} renglones`}
+        {left > 0 && <span className="font-normal text-muted-foreground"> · sobró {fmtMoney(left)}</span>}
+      </p>
+      {over.map((r) => (
+        <div key={r.line.id} className="flex items-baseline justify-between gap-3 text-[13px]">
+          <span className="min-w-0 truncate text-muted-foreground">{r.line.name}</span>
+          <span className="flex-shrink-0 font-semibold tabular-nums text-destructive">
+            + {fmtMoney(-r.envelope!.remaining)}
+          </span>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -727,7 +802,13 @@ function AmountSheet({
   onClose,
   spend,
   multiCategory,
+  pace,
+  history,
 }: {
+  /** Mes en curso: cuánto pasó (0–1). */
+  pace?: number;
+  /** Lo gastado en los meses anteriores (el más reciente primero). */
+  history?: { month: string; spent: number }[];
   /** Renglón con categorías: los consumos y vencimientos previstos del mes. */
   spend?: CategorySpend;
   /** El renglón agrupa varias categorías: se indica la de cada consumo. */
@@ -783,6 +864,15 @@ function AmountSheet({
             // Con la lista de consumos abajo, el teclado la taparía.
             autoFocus={spend == null}
           />
+
+          {row?.envelope && (
+            <EnvelopeInsights
+              env={row.envelope}
+              pace={pace}
+              history={history}
+              onUse={(v) => setValue(v)}
+            />
+          )}
 
           {row ? (
             <>
@@ -925,7 +1015,12 @@ function SpendItems({
           </div>
           <div className="overflow-hidden rounded-2xl border border-dashed border-border opacity-70 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
             {planned.map((it) => (
-              <div key={it.key} className="flex w-full items-center gap-2 px-4 py-2.5">
+              <Link
+                key={it.key}
+                href={newExpenseHref(it)}
+                aria-label={`Cargar el consumo de ${it.name}`}
+                className="flex w-full items-center gap-2 px-4 py-2.5 transition-colors hover:bg-muted/50 active:bg-muted/80"
+              >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium text-muted-foreground">
                     {it.name}
@@ -943,7 +1038,8 @@ function SpendItems({
                 <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-muted-foreground">
                   {fmtMoney(it.amount)}
                 </span>
-              </div>
+                <Plus className="h-4 w-4 flex-shrink-0 text-primary" />
+              </Link>
             ))}
           </div>
           <div className="flex items-baseline justify-between px-1">
@@ -956,8 +1052,95 @@ function SpendItems({
       )}
       <p className="px-1 text-[11px] text-muted-foreground">
         Los consumos de tarjeta cuentan en el mes en que vence el resumen. Los vencimientos no
-        suman: cuando cargás su consumo en la tarjeta, pasan a lo gastado.
+        suman: tocá uno para cargar su consumo y pasa a lo gastado.
       </p>
+    </div>
+  );
+}
+
+/** Alta del consumo de un vencimiento previsto, con tarjeta, nombre, monto y categoría. */
+function newExpenseHref(it: CategorySpendItem): string {
+  const q = new URLSearchParams({ desc: it.name, monto: String(Math.round(it.amount * 100) / 100) });
+  if (it.cardId) q.set("card_id", it.cardId);
+  if (it.categoryId) q.set("cat", it.categoryId);
+  return `/nuevo?${q}`;
+}
+
+/**
+ * Lo que ayuda a decidir el monto de un renglón con categorías: si con lo
+ * previsto te pasás, el ritmo del mes, el mes anterior y el promedio.
+ */
+function EnvelopeInsights({
+  env,
+  pace,
+  history,
+  onUse,
+}: {
+  env: NonNullable<BudgetRow["envelope"]>;
+  pace?: number;
+  history?: { month: string; spent: number }[];
+  onUse: (amount: number) => void;
+}) {
+  const lines: React.ReactNode[] = [];
+  if (env.spent > env.budget && env.budget > 0) {
+    lines.push(
+      <p key="over" className="font-semibold text-destructive">
+        Te pasaste {fmtMoney(env.spent - env.budget)}
+      </p>
+    );
+  } else if (env.spent + env.planned > env.budget && env.budget > 0) {
+    lines.push(
+      <p key="will" className="font-semibold text-[#FF9F0A]">
+        Con lo previsto te pasás {fmtMoney(env.spent + env.planned - env.budget)}
+      </p>
+    );
+  }
+  if (pace != null && env.budget > 0) {
+    lines.push(
+      <p key="pace">
+        Pasó el {Math.round(pace * 100)}% del mes y llevás el{" "}
+        {Math.round((env.spent / env.budget) * 100)}% gastado
+      </p>
+    );
+  }
+  const prev = history?.[0];
+  if (prev && prev.spent > 0) {
+    const diff = env.spent - prev.spent;
+    lines.push(
+      <p key="prev">
+        {capitalize(formatDate(parseLocalDate(`${prev.month}-01`), "MMMM"))}: {fmtMoney(prev.spent)}
+        {diff !== 0 && (
+          <span className={diff > 0 ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}>
+            {" "}
+            {diff > 0 ? "↑" : "↓"} {fmtMoney(Math.abs(diff))} este mes
+          </span>
+        )}
+      </p>
+    );
+  }
+  const withData = (history ?? []).filter((h) => h.spent > 0);
+  const avg = withData.length > 0 ? Math.round(withData.reduce((s, h) => s + h.spent, 0) / withData.length) : null;
+  if (avg != null) {
+    lines.push(
+      <p key="avg" className="flex items-center justify-between gap-2">
+        <span>
+          Promedio {withData.length === 1 ? "del último mes" : `de los últimos ${withData.length} meses`}:{" "}
+          {fmtMoney(avg)}
+        </span>
+        <button
+          type="button"
+          onClick={() => onUse(avg)}
+          className="flex-shrink-0 rounded-full border border-border px-2.5 py-0.5 text-[12px] font-semibold text-primary transition-colors hover:bg-muted"
+        >
+          Usar
+        </button>
+      </p>
+    );
+  }
+  if (lines.length === 0) return null;
+  return (
+    <div className="space-y-1 rounded-2xl border border-border px-3.5 py-2.5 text-[12.5px] text-muted-foreground">
+      {lines}
     </div>
   );
 }

@@ -327,7 +327,7 @@ describe("renglón conectado a una categoría", () => {
       categorySpend: { "cat-comida": spendOf(10000) },
     });
     const row = s.expenses.find((r) => r.line.id === "Comida")!;
-    expect(row.envelope).toEqual({ budget: 600000, spent: 10000, remaining: 590000 });
+    expect(row.envelope).toEqual({ budget: 600000, spent: 10000, remaining: 590000, planned: 0 });
     expect(row.amount).toBe(590000);
     // Sueldo − (590.000 que quedan + 10.000 en tarjetas) = 2.000.000 − 600.000.
     expect(s.available).toBe(1400000);
@@ -359,7 +359,7 @@ describe("renglón conectado a una categoría", () => {
     });
     const row = s.expenses.find((r) => r.line.id === "Servicios")!;
     expect(row.amount).toBe(0);
-    expect(row.envelope).toEqual({ budget: 0, spent: 0, remaining: 0 });
+    expect(row.envelope).toEqual({ budget: 0, spent: 0, remaining: 0, planned: 85000 });
     expect(s.available).toBe(2000000 - 600000);
   });
 
@@ -377,7 +377,7 @@ describe("renglón conectado a una categoría", () => {
       },
     });
     const row = s.expenses.find((r) => r.line.id === "Hogar")!;
-    expect(row.envelope).toEqual({ budget: 300000, spent: 70000, remaining: 230000 });
+    expect(row.envelope).toEqual({ budget: 300000, spent: 70000, remaining: 230000, planned: 0 });
   });
 });
 

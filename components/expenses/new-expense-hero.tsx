@@ -79,7 +79,15 @@ export interface ReceiptPrefill {
   } | null;
 }
 
+/** Datos para arrancar el consumo ya cargado (ej. un vencimiento previsto). */
+export interface ExpensePrefill {
+  description?: string;
+  amount?: number;
+  categoryId?: string;
+}
+
 interface NewExpenseHeroProps {
+  prefill?: ExpensePrefill;
   cards: Card[];
   categories: Category[];
   defaultCardId?: string;
@@ -125,6 +133,7 @@ export function NewExpenseHero({
   globalRate = null,
   recurringMode = false,
   receipt,
+  prefill,
   mpCommissions,
   formId,
   onStateChange,
@@ -177,9 +186,17 @@ export function NewExpenseHero({
       recurring: recurringMode,
       tags: [],
       expense_date: receipt?.parsed?.date ?? today,
-      description: receipt?.parsed?.merchant ?? "",
-      category_id: feeMode ? feeCategoryId : undefined,
-      ...(receipt?.parsed?.amount ? { total_amount: receipt.parsed.amount } : {}),
+      description: receipt?.parsed?.merchant ?? prefill?.description ?? "",
+      category_id: feeMode
+        ? feeCategoryId
+        : prefill?.categoryId && categories.some((c) => c.id === prefill.categoryId)
+          ? prefill.categoryId
+          : undefined,
+      ...(receipt?.parsed?.amount
+        ? { total_amount: receipt.parsed.amount }
+        : prefill?.amount
+          ? { total_amount: prefill.amount }
+          : {}),
       ...(receipt?.parsed?.operationId
         ? { notes: receiptNote(receipt.parsed.operationId) }
         : {}),

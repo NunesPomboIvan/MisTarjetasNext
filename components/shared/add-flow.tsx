@@ -2,7 +2,11 @@
 
 import * as React from "react";
 
-import { NewExpenseHero, type ReceiptPrefill } from "@/components/expenses/new-expense-hero";
+import {
+  NewExpenseHero,
+  type ExpensePrefill,
+  type ReceiptPrefill,
+} from "@/components/expenses/new-expense-hero";
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
 import { LoanForm } from "@/components/loans/loan-form";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
@@ -28,6 +32,8 @@ interface AddFlowProps {
   receipt?: ReceiptPrefill;
   /** % de comisión de Mercado Pago por red (Ajustes). */
   mpCommissions?: MpCommissions;
+  /** Precarga del consumo (ej. desde un vencimiento previsto del presupuesto). */
+  prefill?: ExpensePrefill;
 }
 
 interface FormState {
@@ -58,6 +64,7 @@ export function AddFlow({
   recurringMode = false,
   receipt,
   mpCommissions,
+  prefill,
 }: AddFlowProps) {
   const [mode, setMode] = React.useState<Mode>(feeMode ? "consumo" : initialMode);
 
@@ -105,6 +112,7 @@ export function AddFlow({
             recurringMode={recurringMode}
             globalRate={globalRate}
             receipt={receipt}
+            prefill={prefill}
             mpCommissions={mpCommissions}
             formId={CONSUMO_FORM_ID}
             onStateChange={setConsumoState}
