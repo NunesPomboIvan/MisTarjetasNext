@@ -18,6 +18,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { fieldOption } from "@/components/shared/field-styles";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -182,7 +188,6 @@ export function BudgetView({
   // "Ingresos" sugerido, no suman nada; se cargan con "Agregar ingreso").
   const incomes = s.incomes.filter((r) => r.amount !== 0);
   const expenses = s.expenses.filter(visible);
-  const incomeTotal = incomes.reduce((sum, r) => sum + r.ars, 0);
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -243,34 +248,37 @@ export function BudgetView({
         )}
       </section>
 
-      <BudgetSection title="Ingresos" total={s.totalIncome} sign="+">
+      {/* Las altas van en el "+" de cada sección (antes eran filas "Agregar…"
+          que alargaban la lista). Créditos y deudas sólo si hay en el mes. */}
+      <BudgetSection
+        title="Ingresos"
+        total={s.totalIncome}
+        sign="+"
+        add={[
+          { label: "Ingreso", onClick: () => setEditing({ kind: "add", lineKind: "income" }) },
+          { label: "Crédito (te deben)", onClick: () => setNewCredit("credit") },
+        ]}
+      >
         {incomes.map((r) => (
-          <LineRow
-            key={r.line.id}
-            row={r}
-            sign="+"
-            // Con varias fuentes, cuánto pesa cada una.
-            share={incomes.length > 1 && incomeTotal > 0 ? (r.ars / incomeTotal) * 100 : undefined}
-            onClick={() => editLine(r)}
-          />
+          <LineRow key={r.line.id} row={r} sign="+" onClick={() => editLine(r)} />
         ))}
-        <AddRow label="Agregar ingreso" onClick={() => setEditing({ kind: "add", lineKind: "income" })} />
-        {/* Créditos: quién te debe este mes, con el detalle chico abajo. */}
-        {creditsByDebtor.length === 0 ? (
-          <AutoRow
-            href={`/creditos?m=${month}`}
-            label="Créditos"
-            subtitle="Nadie te debe este mes"
-            amount={0}
-            sign="+"
-          />
-        ) : (
+        {creditsByDebtor.length > 0 && (
           <PeopleGroup groups={creditsByDebtor} kind="credit" month={month} />
         )}
-        <AddRow label="Agregar crédito" onClick={() => setNewCredit("credit")} />
+        {incomes.length === 0 && creditsByDebtor.length === 0 && (
+          <EmptyRow text="Sin ingresos este mes. Tocá + para cargar uno." />
+        )}
       </BudgetSection>
 
-      <BudgetSection title="Egresos" total={s.totalExpense} sign="−">
+      <BudgetSection
+        title="Egresos"
+        total={s.totalExpense}
+        sign="−"
+        add={[
+          { label: "Gasto", onClick: () => setEditing({ kind: "add", lineKind: "expense" }) },
+          { label: "Deuda (le debés)", onClick: () => setNewCredit("debt") },
+        ]}
+      >
         <AutoRow
           href={`/periodos/${month}`}
           label="Tarjetas y préstamos"
@@ -286,20 +294,7 @@ export function BudgetView({
             onClick={() => editLine(r)}
           />
         ))}
-        <AddRow label="Agregar gasto" onClick={() => setEditing({ kind: "add", lineKind: "expense" })} />
-        {/* Deudas: a quién le debés este mes, con el detalle chico abajo. */}
-        {debtsByPerson.length === 0 ? (
-          <AutoRow
-            href={`/deudas?m=${month}`}
-            label="Deudas"
-            subtitle="No le debés a nadie este mes"
-            amount={0}
-            sign="−"
-          />
-        ) : (
-          <PeopleGroup groups={debtsByPerson} kind="debt" month={month} />
-        )}
-        <AddRow label="Agregar deuda" onClick={() => setNewCredit("debt")} />
+        {debtsByPerson.length > 0 && <PeopleGroup groups={debtsByPerson} kind="debt" month={month} />}
       </BudgetSection>
 
       <BudgetSection title="Ahorro e inversiones">
@@ -313,22 +308,17 @@ export function BudgetView({
         ))}
         <Row
           label="Inversiones"
-          subtitle="Lo que queda"
           amount={fmtMoney(s.remainder)}
           pct={s.remainderPct}
           negative={s.remainder < 0}
         />
         <Row
-          label="Tipo de cambio"
-          subtitle={customRate != null ? "Propio de este mes" : "TC general"}
+          label={customRate != null ? "Tipo de cambio del mes" : "Tipo de cambio"}
           amount={rate != null ? fmtMoney(rate) : "Configurar"}
           onClick={() => setEditing({ kind: "rate" })}
         />
       </BudgetSection>
 
-      <p className="px-1 text-center text-[11.5px] text-muted-foreground">
-        Tocá un renglón para cambiar su monto. Los montos fijos se repiten todos los meses.
-      </p>
 
       <AmountSheet
         key={editing?.kind === "line" ? editing.row.line.id : (editing?.kind ?? "none")}
@@ -398,11 +388,7 @@ function PeopleGroup({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium text-foreground">
             {debt ? "Deudas" : "Créditos"}
-          </span>
-          <span className="block truncate text-[12px] text-muted-foreground">
-            {debt
-              ? `Le debés a ${n} persona${n === 1 ? "" : "s"}`
-              : `${n} persona${n === 1 ? " te debe" : "s te deben"}`}
+            <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{n}</span>
           </span>
         </span>
         <span
@@ -513,29 +499,51 @@ function BudgetSection({
   title,
   total,
   sign,
+  add,
   children,
 }: {
   title: string;
   total?: number;
   sign?: "+" | "−";
+  /** Altas de la sección: un "+" en el título con estas opciones. */
+  add?: { label: string; onClick: () => void }[];
   children: React.ReactNode;
 }) {
   return (
     <section className="space-y-2">
-      <div className="flex items-baseline justify-between px-1">
+      <div className="flex items-center justify-between gap-2 px-1">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           {title}
         </h2>
-        {total != null && (
-          <span
-            className={cn(
-              "text-[12px] font-semibold tabular-nums",
-              sign === "−" ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"
-            )}
-          >
-            {sign} {fmtMoney(total)}
-          </span>
-        )}
+        <span className="flex items-center gap-1.5">
+          {total != null && (
+            <span
+              className={cn(
+                "text-[12px] font-semibold tabular-nums",
+                sign === "−" ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"
+              )}
+            >
+              {sign} {fmtMoney(total)}
+            </span>
+          )}
+          {add && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={`Agregar a ${title}`}
+                className="flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-primary transition-colors hover:bg-muted active:scale-90"
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.4} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {add.map((a) => (
+                  <DropdownMenuItem key={a.label} onClick={a.onClick}>
+                    {a.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </span>
       </div>
       <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
         {children}
@@ -622,27 +630,23 @@ function LineRow({
   row,
   sign,
   pct,
-  share,
   categories,
   onClick,
 }: {
   row: BudgetRow;
   sign?: "+" | "−";
   pct?: number;
-  /** % del total de ingresos. */
-  share?: number;
   /** Las categorías que agrupa (si son varias). */
   categories?: string;
   onClick: () => void;
 }) {
   const usd = row.line.currency === "USD";
   const env = row.envelope;
+  // Un solo dato chico: las categorías (si son varias) o el equivalente en
+  // pesos. Lo gastado se ve en la barra y, al tocar, en el detalle.
   const subtitle = [
     categories ?? null,
-    // Con categoría: sólo lo gastado; la barra muestra cuánto del total.
-    env ? fmtMoney(env.spent) : null,
     usd ? `≈ ${fmtMoney(row.ars)}` : null,
-    share != null ? `${Math.round(share)}% de los ingresos` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -671,17 +675,8 @@ function LineRow({
   );
 }
 
-function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center gap-2 px-4 py-3 text-[14px] font-medium text-primary transition-colors hover:bg-muted/50"
-    >
-      <Plus className="h-4 w-4" />
-      {label}
-    </button>
-  );
+function EmptyRow({ text }: { text: string }) {
+  return <p className="px-4 py-3 text-[13px] text-muted-foreground">{text}</p>;
 }
 
 /** Renglón calculado por la app: navega a su origen. */
