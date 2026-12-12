@@ -279,6 +279,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         cardsLoansByMonth={cardsLoansByMonth}
         categorySpendByMonth={categorySpendByMonth}
         categoryLabels={categoryLabels}
+        categoryParents={Object.fromEntries(parentOf)}
         today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}

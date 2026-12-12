@@ -68,6 +68,8 @@ interface BudgetViewProps {
   categorySpendByMonth?: CategorySpendByMonth;
   /** id de categoría → nombre (renglones con varias categorías). */
   categoryLabels?: Record<string, string>;
+  /** Subcategoría → su categoría padre. */
+  categoryParents?: Record<string, string>;
   /** Hoy, "YYYY-MM-DD" (Argentina): ritmo del mes y meses ya cerrados. */
   today: string;
   /** TC propio de cada mes que lo tenga. */
@@ -103,6 +105,7 @@ export function BudgetView({
   cardsLoansByMonth,
   categorySpendByMonth,
   categoryLabels = {},
+  categoryParents = {},
   today,
   rateByMonth: serverRates,
   globalRate,
@@ -310,7 +313,7 @@ export function BudgetView({
             key={r.line.id}
             row={r}
             sign="−"
-            categories={lineCategoriesLabel(r.line, categoryLabels)}
+            categories={lineCategoriesLabel(r.line, categoryLabels, categoryParents)}
             pace={pace}
             onClick={() => editLine(r)}
           />
@@ -670,9 +673,17 @@ function signed(amount: string, sign?: "+" | "−", isZero?: boolean) {
 }
 
 /** "Servicios · Expensas": sólo si el renglón agrupa más de una categoría. */
-function lineCategoriesLabel(line: BudgetLine, labels: Record<string, string>): string | undefined {
+function lineCategoriesLabel(
+  line: BudgetLine,
+  labels: Record<string, string>,
+  parents: Record<string, string>
+): string | undefined {
   const ids = lineCategoryIds(line);
   if (ids.length < 2) return undefined;
+  // Subcategorías de una misma categoría (Mascotas → Alimento, Vacunas): el
+  // renglón ya es esa categoría, no se listan.
+  const parent = parents[ids[0]];
+  if (parent && ids.every((id) => parents[id] === parent)) return undefined;
   return ids.map((id) => labels[id]).filter(Boolean).join(" · ") || undefined;
 }
 
