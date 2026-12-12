@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { CreditCard, CalendarDays, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
+import { CreditCard, ReceiptText, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GuardedLink } from "./guarded-link";
 import { useNavigationBlocker } from "./navigation-blocker";
@@ -16,14 +16,15 @@ interface NavItem {
 
 // El detalle de una tarjeta (/cards/:id) se abre desde el carrusel de Tarjetas (/tarjetas);
 // el listado/gestión de tarjetas (/cards) y los préstamos viven en Cuenta.
-// "Presupuesto" es el resumen financiero del mes; todos los períodos
-// (listado y detalle de cada mes) caen en "Períodos".
+// "Presupuesto" es el resumen financiero del mes. "Vencimientos" (tarjetas,
+// servicios y préstamos) también marca los períodos de cada mes, que se
+// abren desde el presupuesto.
 function buildNavItems(): NavItem[] {
   return [
     { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p === "/" || p.startsWith("/presupuesto") },
     { href: "/tarjetas",       label: "Tarjetas", icon: CreditCard,     match: (p) => p.startsWith("/tarjetas") || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
-    { href: "/periodos",       label: "Períodos",    icon: CalendarDays, match: (p) => p.startsWith("/periodos") },
-    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") || p.startsWith("/vencimientos") },
+    { href: "/vencimientos",   label: "Vencimientos", icon: ReceiptText, match: (p) => p.startsWith("/vencimientos") || p.startsWith("/periodos") },
+    { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") },
   ];
 }
 
