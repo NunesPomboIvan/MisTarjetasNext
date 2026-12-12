@@ -109,6 +109,7 @@ describe("cambios optimistas", () => {
     ],
     values: [{ line_id: "Expensas", month: "2027-01", amount: 250 }],
     rateByMonth: { "2027-01": 1500 },
+    investByMonth: {},
     credits: [],
   };
 

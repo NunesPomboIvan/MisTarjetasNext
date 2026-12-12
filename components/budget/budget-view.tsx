@@ -7,6 +7,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-reac
 import {
   addBudgetEntry,
   setBudgetAmount,
+  setBudgetMonthInvest,
   setBudgetMonthRate,
   type BudgetEntryInput,
 } from "@/actions/budget";
@@ -72,6 +73,8 @@ interface BudgetViewProps {
   today: string;
   /** TC propio de cada mes que lo tenga. */
   rateByMonth: Record<string, number>;
+  /** "A invertir este mes" (US$) de cada mes que lo tenga. */
+  investByMonth: Record<string, number>;
   globalRate: number | null;
   /** Los otros titulares: se pueden elegir al cargar un crédito / deuda. */
   otherTitulares?: OtherTitular[];
@@ -80,6 +83,7 @@ interface BudgetViewProps {
 type Editing =
   | { kind: "line"; row: BudgetRow }
   | { kind: "rate" }
+  | { kind: "invest" }
   | { kind: "add"; lineKind: "income" | "expense" }
   | null;
 
@@ -105,6 +109,7 @@ export function BudgetView({
   categoryLabels = {},
   today,
   rateByMonth: serverRates,
+  investByMonth: serverInvest,
   globalRate,
   otherTitulares,
 }: BudgetViewProps) {
@@ -113,11 +118,12 @@ export function BudgetView({
       lines: serverLines,
       values: serverValues,
       rateByMonth: serverRates,
+      investByMonth: serverInvest,
       credits: serverCredits,
     }),
-    [serverLines, serverValues, serverRates, serverCredits]
+    [serverLines, serverValues, serverRates, serverInvest, serverCredits]
   );
-  const [{ lines, values, rateByMonth, credits }, mutate] = useOptimisticPatches<
+  const [{ lines, values, rateByMonth, investByMonth, credits }, mutate] = useOptimisticPatches<
     BudgetData,
     BudgetPatch
   >(server, applyBudgetPatches);
@@ -130,6 +136,9 @@ export function BudgetView({
   }
   function saveRate(rate: number | null) {
     mutate({ type: "rate", month, rate }, () => setBudgetMonthRate(month, rate));
+  }
+  function saveInvest(amount: number | null) {
+    mutate({ type: "invest", month, amount }, () => setBudgetMonthInvest(month, amount));
   }
   function saveEntry(input: BudgetEntryInput) {
     mutate({ type: "entry", tempId: newTempId(), ...input }, () => addBudgetEntry(input));
@@ -159,6 +168,8 @@ export function BudgetView({
   const monthLabel = monthLabelOf(month);
 
   const customRate = rateByMonth[month] ?? null;
+  // "A invertir este mes" (US$); null = todavía sin cargar.
+  const invest = investByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
   // Créditos / deudas del mes por persona, compensados: si alguien te debe
   // y le debés, queda sólo el saldo, en créditos o en deudas según quién
@@ -207,6 +218,13 @@ export function BudgetView({
         })
       : undefined;
 
+  // Destinos de inversión (USD Personales) y lo que queda en dólares
+  // después de lo que vas a invertir.
+  const investRows = s.allocations.filter((r) => r.line.is_investment);
+  const usdLeft =
+    investRows.filter((r) => r.line.currency === "USD").reduce((sum, r) => sum + r.amount, 0) -
+    (invest ?? 0);
+
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
     setMonth(next);
@@ -249,21 +267,32 @@ export function BudgetView({
           {s.investmentUsd != null ? `≈ ${fmtMoney(s.investmentUsd, "USD")}` : "Configurá el tipo de cambio"}
         </p>
 
-        {/* Solo los destinos de inversión; "lo que queda" y los apartados
-            se ven abajo, en Ahorro e inversiones. */}
-        {s.allocations.some((r) => r.line.is_investment) && (
-          <div className="mt-4 space-y-1.5 border-t border-border pt-3">
-            {s.allocations
-              .filter((r) => r.line.is_investment)
-              .map((r) => (
-                <SavingsLine
-                  key={r.line.id}
-                  label={r.line.name}
-                  value={fmtMoney(r.amount, r.line.currency)}
-                />
-              ))}
+        {/* Los destinos de inversión (USD Personales), lo que vas a invertir
+            este mes y lo que te queda en dólares. Cada monto se toca para
+            editarlo. */}
+        <div className="mt-4 space-y-1.5 border-t border-border pt-3">
+          {investRows.map((r) => (
+            <SavingsLine
+              key={r.line.id}
+              label={r.line.name}
+              value={fmtMoney(r.amount, r.line.currency)}
+              onClick={() => editLine(r)}
+            />
+          ))}
+          <SavingsLine
+            label="A invertir este mes"
+            value={invest != null ? fmtMoney(invest, "USD") : "Cargar"}
+            valueClassName={invest == null ? "text-primary" : undefined}
+            onClick={() => setEditing({ kind: "invest" })}
+          />
+          <div className="!mt-2.5 border-t border-border/60 pt-2">
+            <SavingsLine
+              label="Te quedan en USD"
+              value={fmtMoney(usdLeft, "USD")}
+              valueClassName={usdLeft < 0 ? "text-destructive" : undefined}
+            />
           </div>
-        )}
+        </div>
       </section>
 
       {month < currentMonth && <MonthClosing rows={s.expenses} monthLabel={monthLabel} />}
@@ -349,6 +378,8 @@ export function BudgetView({
         globalRate={globalRate}
         onSaveAmount={saveAmount}
         onSaveRate={saveRate}
+        invest={invest}
+        onSaveInvest={saveInvest}
         onClose={() => setEditing(null)}
         spend={
           editing?.kind === "line" && editing.row.envelope
@@ -411,7 +442,8 @@ function PeopleGroup({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium text-foreground">
             {debt ? "Deudas" : "Créditos"}
-            <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{n}</span>
+            {/* Créditos: sólo la palabra, sin la cantidad de personas. */}
+            {debt && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{n}</span>}
           </span>
         </span>
         <span
@@ -509,12 +541,38 @@ function MonthArrow({
 }
 
 /** Renglón chico del resumen de ahorro. */
-function SavingsLine({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 text-[13px]">
+function SavingsLine({
+  label,
+  value,
+  valueClassName,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  /** Color del monto (ej. rojo si es negativo, azul si falta cargar). */
+  valueClassName?: string;
+  /** Si está, la fila se toca para editar el monto. */
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
       <span className="min-w-0 truncate text-muted-foreground">{label}</span>
-      <span className="flex-shrink-0 font-semibold tabular-nums text-foreground">{value}</span>
-    </div>
+      <span className={cn("flex-shrink-0 font-semibold tabular-nums text-foreground", valueClassName)}>
+        {value}
+      </span>
+    </>
+  );
+  const cls = "flex w-full items-baseline justify-between gap-3 text-[13px]";
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(cls, "-mx-1 w-[calc(100%+0.5rem)] rounded-md px-1 py-0.5 text-left transition-colors active:bg-muted/60")}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={cn(cls, "py-0.5")}>{content}</div>
   );
 }
 
@@ -799,6 +857,8 @@ function AmountSheet({
   globalRate,
   onSaveAmount,
   onSaveRate,
+  invest,
+  onSaveInvest,
   onClose,
   spend,
   multiCategory,
@@ -819,12 +879,20 @@ function AmountSheet({
   globalRate: number | null;
   onSaveAmount: (lineId: string, amount: number | null, scope: "month" | "fixed") => void;
   onSaveRate: (rate: number | null) => void;
+  /** "A invertir este mes" (US$) del mes visible. */
+  invest: number | null;
+  onSaveInvest: (amount: number | null) => void;
   onClose: () => void;
 }) {
   const row = editing?.kind === "line" ? editing.row : null;
+  const isInvest = editing?.kind === "invest";
   const [value, setValue] = useState<number | undefined>(
     // Renglón con categoría: se edita lo presupuestado, no lo que queda.
-    row ? (row.envelope?.budget ?? row.amount) : (customRate ?? globalRate ?? undefined)
+    row
+      ? (row.envelope?.budget ?? row.amount)
+      : isInvest
+        ? (invest ?? undefined)
+        : (customRate ?? globalRate ?? undefined)
   );
 
   // Se aplica al instante (optimista) y se cierra; si falla, se revierte.
@@ -843,7 +911,7 @@ function AmountSheet({
         className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
       >
         <SheetHeader>
-          <SheetTitle>{row ? row.line.name : "Tipo de cambio"}</SheetTitle>
+          <SheetTitle>{row ? row.line.name : isInvest ? "A invertir este mes" : "Tipo de cambio"}</SheetTitle>
           <SheetDescription>
             {row
               ? row.custom
@@ -851,7 +919,9 @@ function AmountSheet({
                 : row.envelope
                   ? `Lo que tenés para gastar en ${monthLabel}. Lo gastado en la categoría le va restando.`
                   : `Monto de ${monthLabel}`
-              : `ARS por 1 USD para pasar a pesos los montos en dólares de ${monthLabel}`}
+              : isInvest
+                ? `Dólares que vas a invertir en ${monthLabel}`
+                : `ARS por 1 USD para pasar a pesos los montos en dólares de ${monthLabel}`}
           </SheetDescription>
         </SheetHeader>
 
@@ -859,7 +929,7 @@ function AmountSheet({
           <AmountInput
             value={value}
             onChange={setValue}
-            prefix={row?.line.currency === "USD" ? "u$s" : "$"}
+            prefix={isInvest || (row?.line.currency === "USD" && row.line.is_investment) ? "US$" : row?.line.currency === "USD" ? "u$s" : "$"}
             size="lg"
             // Con la lista de consumos abajo, el teclado la taparía.
             autoFocus={spend == null}
@@ -902,6 +972,24 @@ function AmountSheet({
               )}
               {spend && (
                 <SpendItems spend={spend} monthLabel={monthLabel} showCategory={multiCategory} />
+              )}
+            </>
+          ) : isInvest ? (
+            <>
+              <Button
+                className="btn-glass-primary h-10 w-full"
+                onClick={() => run(() => onSaveInvest(value ?? 0))}
+              >
+                Guardar para {monthLabel}
+              </Button>
+              {invest != null && (
+                <Button
+                  variant="ghost"
+                  className="h-10 w-full text-muted-foreground"
+                  onClick={() => run(() => onSaveInvest(null))}
+                >
+                  Quitar de {monthLabel}
+                </Button>
               )}
             </>
           ) : (

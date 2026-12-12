@@ -42,6 +42,8 @@ export interface BudgetData {
   lines: BudgetLine[];
   values: BudgetValueRow[];
   rateByMonth: Record<string, number>;
+  /** "A invertir este mes" (US$) de cada mes que lo tenga. */
+  investByMonth: Record<string, number>;
   credits: BudgetCredit[];
 }
 
@@ -50,6 +52,8 @@ export type BudgetPatch =
   | { type: "amount"; lineId: string; month: string; amount: number | null; scope: "month" | "fixed" }
   /** setBudgetMonthRate. */
   | { type: "rate"; month: string; rate: number | null }
+  /** setBudgetMonthInvest. */
+  | { type: "invest"; month: string; amount: number | null }
   /** addBudgetEntry: renglón nuevo (con id temporal) o uno existente con ese nombre. */
   | {
       type: "entry";
@@ -132,6 +136,13 @@ export function applyBudgetPatch(data: BudgetData, patch: BudgetPatch): BudgetDa
       if (patch.rate == null) delete rateByMonth[patch.month];
       else rateByMonth[patch.month] = patch.rate;
       return { ...data, rateByMonth };
+    }
+
+    case "invest": {
+      const investByMonth = { ...data.investByMonth };
+      if (patch.amount == null) delete investByMonth[patch.month];
+      else investByMonth[patch.month] = patch.amount;
+      return { ...data, investByMonth };
     }
 
     case "entry": {

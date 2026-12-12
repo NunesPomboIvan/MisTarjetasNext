@@ -15,7 +15,6 @@ import {
   ReceiptText,
   TrendingUp,
 } from "lucide-react";
-import { differenceInCalendarDays, startOfDay } from "date-fns";
 import { SignOutButton } from "@/components/shared/sign-out-button";
 import {
   LocalUserName,
@@ -23,185 +22,20 @@ import {
   LocalUserInitial,
 } from "@/components/shared/local-user";
 import { StickyPageHeader } from "@/components/shared/sticky-page-header";
-import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
-import { getCurrentPeriod, getNextPayment, parseLocalDate } from "@/lib/periods/calculate";
-import { capitalize, cn, formatDate, nowInArgentina } from "@/lib/utils";
-import { shiftMonthKey } from "@/lib/vencimientos";
-import { billsForMonth, matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
-import { creditsForTitular } from "@/lib/credits/titular";
-import type { Bill, Card, Credit, Expense, Loan, LoanInstallment, Titular } from "@/lib/supabase/database.types";
+import { capitalize, cn } from "@/lib/utils";
 
 export const metadata = { title: "Cuenta" };
-
-/** Dato breve que se muestra a la derecha de una fila. */
-interface RowValue {
-  text: string;
-  /** Resalta el dato (cierra / vence hoy o mañana). */
-  urgent?: boolean;
-}
-
-/** "hoy" / "mañana" / "en N días". */
-function inDays(days: number): string {
-  if (days <= 0) return "hoy";
-  if (days === 1) return "mañana";
-  return `en ${days} días`;
-}
-
-/**
- * Datos en vivo para las filas de la pantalla: cantidad de
- * tarjetas, próximo vencimiento (tarjeta, servicio o cuota de préstamo), próximo cierre
- * y cantidad de préstamos. Mismos criterios que /pagos y /cierres, filtrado
- * por el titular activo.
- */
-async function getRowValues(
-  activeTitularId: string | null | undefined,
-  titulares: Pick<Titular, "id" | "name">[]
-) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return {};
-
-  let cardsQuery = supabase
-    .from("cards")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("archived", false);
-  if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
-
-  let loansQuery = supabase
-    .from("loans")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("archived", false);
-  if (activeTitularId) loansQuery = loansQuery.eq("titular_id", activeTitularId);
-
-  const [
-    { data: cards },
-    { data: expenses },
-    { data: loans },
-    { data: inst },
-    { data: credits },
-    { data: bills },
-    { data: billPayments },
-  ] = await Promise.all([
-      cardsQuery,
-      supabase.from("expenses").select("*").eq("user_id", user.id),
-      loansQuery,
-      supabase
-        .from("loan_installments")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("paid", false),
-      // Créditos pendientes (si la migración 0018 no está aplicada viene null).
-      supabase
-        .from("credits")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("collected", false),
-      // Servicios (sin la migración 0020 viene null: no suman).
-      supabase.from("bills").select("*").eq("user_id", user.id),
-      supabase.from("bill_payments").select("*").eq("user_id", user.id),
-    ]);
-
-  // Créditos / deudas del titular activo (y los enlazados con él).
-  const titularCredits = creditsForTitular((credits ?? []) as Credit[], titulares, activeTitularId ?? null);
-  const allCards = (cards ?? []) as Card[];
-  const allExpenses = (expenses ?? []) as Expense[];
-  const allLoans = (loans ?? []) as Loan[];
-  const installments = (inst ?? []) as LoanInstallment[];
-  const todayStart = startOfDay(nowInArgentina());
-
-  const cardName = (c: Card) => c.bank?.trim() || c.name?.trim() || "Tarjeta";
-
-  // Próximo vencimiento: el más cercano entre tarjetas con saldo y cuotas
-  // impagas de préstamos activos.
-  let nextDue: { days: number; name: string } | null = null;
-  for (const card of allCards) {
-    const payment = getNextPayment(
-      card,
-      allExpenses.filter((e) => e.card_id === card.id)
-    );
-    if (!payment) continue;
-    const days = differenceInCalendarDays(payment.period.due, todayStart);
-    if (!nextDue || days < nextDue.days) nextDue = { days, name: cardName(card) };
-  }
-  const loanById = new Map(allLoans.map((l) => [l.id, l]));
-  for (const i of installments) {
-    const loan = loanById.get(i.loan_id);
-    if (!loan) continue;
-    const days = differenceInCalendarDays(parseLocalDate(i.due_date), todayStart);
-    if (days < 0) continue;
-    if (!nextDue || days < nextDue.days) nextDue = { days, name: loan.bank?.trim() || loan.description?.trim() || "Préstamo" };
-  }
-  // Servicios impagos de este mes y el que viene (mismo criterio que
-  // Finanzas → Vencimientos).
-  const thisMonth = formatDate(todayStart, "yyyy-MM");
-  const billMonths = [thisMonth, shiftMonthKey(thisMonth, 1)];
-  const payments = (billPayments ?? []) as BillPaymentRow[];
-  // Con tarjeta también se pagan aparte (no es débito automático), salvo que
-  // ya esté cargado el consumo.
-  const billLinks = matchBillExpenses({
-    bills: (bills ?? []) as Bill[],
-    payments,
-    expenses: allExpenses,
-    cards: allCards,
-    months: billMonths,
-  });
-  for (const month of billMonths) {
-    for (const o of billsForMonth((bills ?? []) as Bill[], payments, month, billLinks)) {
-      if (o.paid) continue;
-      const days = differenceInCalendarDays(parseLocalDate(o.dueDateKey), todayStart);
-      if (days < 0) continue;
-      if (!nextDue || days < nextDue.days) nextDue = { days, name: o.bill.name.trim() || "Servicio" };
-    }
-  }
-
-  // Próximo cierre: el período actual que termina antes.
-  let nextClose: { days: number; name: string } | null = null;
-  for (const card of allCards) {
-    const days = differenceInCalendarDays(getCurrentPeriod(card).end, todayStart);
-    if (!nextClose || days < nextClose.days) nextClose = { days, name: cardName(card) };
-  }
-
-  // Hoy o mañana se nombra la tarjeta ("Visa hoy"); más adelante, sólo el plazo.
-  const toValue = (x: { days: number; name: string } | null): RowValue | undefined =>
-    x
-      ? x.days <= 1
-        ? { text: `${x.name} ${inDays(x.days)}`, urgent: true }
-        : { text: inDays(x.days) }
-      : undefined;
-
-  return {
-    cards: allCards.length > 0 ? { text: String(allCards.length) } : undefined,
-    due: toValue(nextDue),
-    close: toValue(nextClose),
-    loans: allLoans.length > 0 ? { text: String(allLoans.length) } : undefined,
-    // Cantidad de personas que deben plata.
-    credits: peopleCount(titularCredits, "credit"),
-    debts: peopleCount(titularCredits, "debt"),
-  };
-}
-
-/** Cantidad de personas con créditos (o deudas) sin cobrar (o pagar). */
-function peopleCount(rows: { debtor: string; kind?: string }[] | null, kind: "credit" | "debt") {
-  const n = new Set((rows ?? []).filter((c) => (c.kind ?? "credit") === kind).map((c) => c.debtor.trim())).size;
-  return n > 0 ? { text: String(n) } : undefined;
-}
 
 export default async function MorePage() {
   // Mismo origen que el saludo del inicio: el titular activo. Si no hay
   // titular cargado, caemos al nombre/inicial derivados del email (o "Usuario").
-  const { active, titulares } = await resolveTitulares();
+  const { active } = await resolveTitulares();
   const titularName = active?.name?.trim();
   const displayName = titularName ? capitalize(titularName) : null;
   const displayInitial = displayName
     ? displayName.charAt(0).toUpperCase()
     : null;
-
-  const values = await getRowValues(active?.id, titulares);
 
   return (
     <div className="space-y-5">
@@ -237,14 +71,12 @@ export default async function MorePage() {
           icon={<CreditCard />}
           color="#0A84FF"
           label="Mis tarjetas"
-          value={values.cards}
         />
         <MoreRow
           href="/cierres"
           icon={<CalendarCheck />}
           color="#BF5AF2"
           label="Cierre de tarjetas"
-          value={values.close}
           last
         />
       </MoreSection>
@@ -255,7 +87,6 @@ export default async function MorePage() {
           icon={<Banknote />}
           color="#30B158"
           label="Mis préstamos"
-          value={values.loans}
           last
         />
       </MoreSection>
@@ -273,21 +104,18 @@ export default async function MorePage() {
           icon={<ReceiptText />}
           color="#FF9F0A"
           label="Vencimientos"
-          value={values.due}
         />
         <MoreRow
           href="/creditos"
           icon={<HandCoins />}
           color="#FFB020"
           label="Créditos"
-          value={values.credits}
         />
         <MoreRow
           href="/deudas"
           icon={<HandHelping />}
           color="#FF453A"
           label="Deudas"
-          value={values.debts}
         />
         <MoreRow
           href="/inversiones"
@@ -367,7 +195,6 @@ function MoreRow({
   icon,
   color,
   label,
-  value,
   last,
 }: {
   href: string;
@@ -375,7 +202,6 @@ function MoreRow({
   /** Color del cuadradito del ícono. */
   color: string;
   label: string;
-  value?: RowValue;
   last?: boolean;
 }) {
   return (
@@ -406,23 +232,6 @@ function MoreRow({
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-foreground">
           {label}
         </span>
-        {value && (
-          <span
-            className={cn(
-              "flex-shrink-0 text-[13px] tabular-nums",
-              value.urgent
-                ? "rounded-full px-2 py-0.5 font-semibold"
-                : "text-muted-foreground"
-            )}
-            style={
-              value.urgent
-                ? { color: "#FF9F0A", background: "rgba(255,159,10,0.14)" }
-                : undefined
-            }
-          >
-            {value.text}
-          </span>
-        )}
         <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
       </span>
     </Link>
