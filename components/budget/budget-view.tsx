@@ -212,9 +212,20 @@ export function BudgetView({
 
   // Destinos de inversión (USD Personales) e Inversiones: lo que queda del
   // disponible después de los destinos (USD Inmueble y USD Personales), en
-  // dólares; null sin TC.
-  const investRows = s.allocations.filter((r) => r.line.is_investment);
-  const invest = rate ? s.remainder / rate : null;
+  // dólares; null sin TC. Nada baja de 0: si el saldo no alcanza para los
+  // destinos se muestra lo que alcanza (0 si es negativo), y lo que queda
+  // para Inversiones nunca es negativo.
+  const investRows = s.allocations
+    .filter((r) => r.line.is_investment)
+    .reduce<{ rows: { row: BudgetRow; amount: number }[]; left: number }>(
+      (acc, r) => {
+        const ars = Math.min(Math.max(r.ars, 0), acc.left);
+        const amount = r.line.currency === "USD" ? (rate ? ars / rate : 0) : ars;
+        return { rows: [...acc.rows, { row: r, amount }], left: acc.left - ars };
+      },
+      { rows: [], left: Math.max(s.investmentTotal, 0) }
+    ).rows;
+  const invest = rate ? Math.max(s.remainder, 0) / rate : null;
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -226,20 +237,18 @@ export function BudgetView({
 
   return (
     <>
-      {/* Selector de mes */}
-      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
-        <MonthArrow label="Mes anterior" onClick={() => goTo(-1)}>
-          <ChevronLeft className="h-5 w-5" />
-        </MonthArrow>
-        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
-        <MonthArrow label="Mes siguiente" onClick={() => goTo(1)}>
-          <ChevronRight className="h-5 w-5" />
-        </MonthArrow>
-      </nav>
-
-      {/* Resumen: el saldo del mes (Inversión total) en pesos y cómo se
-          compone en dólares. */}
-      <section className="glass-card rounded-[20px] px-5 py-[18px]">
+      {/* Resumen: el mes (con sus flechas), el saldo del mes (Inversión
+          total) en pesos y cómo se compone en dólares. */}
+      <section className="glass-card rounded-[20px] px-5 pb-[18px] pt-2.5">
+        <nav className="-mx-2.5 mb-3.5 flex items-center justify-between border-b border-border pb-2.5">
+          <MonthArrow label="Mes anterior" onClick={() => goTo(-1)}>
+            <ChevronLeft className="h-5 w-5" />
+          </MonthArrow>
+          <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
+          <MonthArrow label="Mes siguiente" onClick={() => goTo(1)}>
+            <ChevronRight className="h-5 w-5" />
+          </MonthArrow>
+        </nav>
         <p className="text-[12px] font-medium text-muted-foreground">Saldo</p>
         <p
           className={cn(
@@ -253,18 +262,17 @@ export function BudgetView({
         {/* Los destinos de inversión (USD Personales), que se tocan para
             editarlos, e Inversiones: lo que queda en dólares. */}
         <div className="mt-4 space-y-1.5 border-t border-border pt-3">
-          {investRows.map((r) => (
+          {investRows.map(({ row: r, amount }) => (
             <SavingsLine
               key={r.line.id}
               label={r.line.name}
-              value={fmtMoney(r.amount, r.line.currency)}
+              value={fmtMoney(amount, r.line.currency)}
               onClick={() => editLine(r)}
             />
           ))}
           <SavingsLine
             label="Inversiones"
             value={invest != null ? fmtMoney(invest, "USD") : "—"}
-            valueClassName={invest != null && invest < 0 ? "text-destructive" : undefined}
           />
         </div>
       </section>
@@ -505,7 +513,7 @@ function MonthArrow({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
+      className="flex h-9 w-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90"
     >
       {children}
     </button>
