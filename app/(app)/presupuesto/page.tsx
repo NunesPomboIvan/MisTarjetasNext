@@ -98,8 +98,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
     // sin volver al servidor.
     fetchAllBudgetValues(supabase, userId),
-    // "*": sin la migración 0029 no existe invest_usd y no debe romper el TC.
-    supabase.from("budget_months").select("*").eq("user_id", userId),
+    supabase.from("budget_months").select("month, exchange_rate").eq("user_id", userId),
     supabase.from("credits").select("*").eq("user_id", userId),
     // Sin la migración 0019 no existe: data null → sin meses cobrados.
     supabase.from("credit_payments").select("credit_id, month, collected_date").eq("user_id", userId),
@@ -263,10 +262,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     })();
 
   const rateByMonth: Record<string, number> = {};
-  const investByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
     if (r.exchange_rate != null) rateByMonth[r.month] = Number(r.exchange_rate);
-    if (r.invest_usd != null) investByMonth[r.month] = Number(r.invest_usd);
   }
 
   return (
@@ -284,7 +281,6 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         categoryLabels={categoryLabels}
         today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
         rateByMonth={rateByMonth}
-        investByMonth={investByMonth}
         globalRate={globalRate?.rate ?? null}
         otherTitulares={titulares
           .filter((t) => t.id !== activeTitularId)

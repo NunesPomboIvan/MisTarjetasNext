@@ -537,20 +537,16 @@ export interface Database {
           user_id: string;
           month: string;
           exchange_rate: number | null;
-          /** "A invertir este mes" en US$ (migración 0029). */
-          invest_usd: number | null;
           updated_at: string;
         };
         Insert: {
           user_id: string;
           month: string;
           exchange_rate?: number | null;
-          invest_usd?: number | null;
           updated_at?: string;
         };
         Update: {
           exchange_rate?: number | null;
-          invest_usd?: number | null;
           updated_at?: string;
         };
         Relationships: [];

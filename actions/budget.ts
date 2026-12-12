@@ -282,22 +282,6 @@ export async function addBudgetEntry(input: BudgetEntryInput): Promise<BudgetRes
 }
 
 /** TC propio del mes. null = usar el TC general. */
-/** "A invertir este mes" (US$) de un mes. null = sin cargar. */
-export async function setBudgetMonthInvest(month: string, amount: number | null): Promise<BudgetResult> {
-  if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
-  if (amount != null && !(amount >= 0)) return { success: false, error: "Ingresá un monto válido" };
-  const { supabase, userId } = await getUserClient();
-  if (!userId) return { success: false, error: "No autenticado" };
-
-  const { error } = await supabase
-    .from("budget_months")
-    .upsert(
-      { user_id: userId, month, invest_usd: amount, updated_at: new Date().toISOString() },
-      { onConflict: "user_id,month" }
-    );
-  return done(error);
-}
-
 export async function setBudgetMonthRate(month: string, rate: number | null): Promise<BudgetResult> {
   if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
   if (rate != null && !(rate > 0)) return { success: false, error: "Ingresá un TC mayor a 0" };
