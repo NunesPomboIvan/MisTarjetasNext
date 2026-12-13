@@ -5,14 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
-  Banknote,
   Check,
   ChevronLeft,
   ChevronRight,
   CreditCard,
   Loader2,
   Plus,
-  Receipt,
   Trash2,
 } from "lucide-react";
 import { differenceInCalendarDays } from "date-fns";
@@ -222,13 +220,14 @@ export function BillsView({
     name: o.bill.name,
     detail:
       [
+        "Servicio",
         card ? `Con ${card.name}` : null,
         o.linkedExpense ? "consumo cargado" : null,
         o.bill.recurring ? null : "Una vez",
         o.linkedExpense ? null : amountNote(o),
       ]
         .filter(Boolean)
-        .join(" · ") || null,
+        .join(" · "),
     dueDateKey: o.dueDateKey,
     amount: o.amount,
     currency: o.bill.currency,
@@ -251,7 +250,7 @@ export function BillsView({
         kind: "card",
         name: c.name,
         detail: [
-          c.lastFour ? `Tarjeta ···· ${c.lastFour}` : "Tarjeta",
+          c.lastFour ? `Tarjeta - ${c.lastFour}` : "Tarjeta",
           c.services?.length ? `incluye ${c.services.join(", ")}` : null,
         ]
           .filter(Boolean)
@@ -383,18 +382,12 @@ function DueSection({ title, children }: { title: string; children: React.ReactN
   );
 }
 
-/** Corto: "12/12 · faltan 4 días", "12/12 · hoy", "12/12 · hace 2 días". */
+/** Etiqueta bajo el monto: "5 días", "hoy", "hace 2 días". */
 function dueLabel(dueDateKey: string, today: string): { text: string; overdue: boolean; soon: boolean } {
   const days = differenceInCalendarDays(parseLocalDate(dueDateKey), parseLocalDate(today));
-  const date = formatDate(parseLocalDate(dueDateKey), "dd/MM");
-  if (days < 0)
-    return { text: `${date} · hace ${-days} día${days === -1 ? "" : "s"}`, overdue: true, soon: false };
-  if (days === 0) return { text: `${date} · hoy`, overdue: false, soon: true };
-  return {
-    text: `${date} · ${days === 1 ? "falta 1 día" : `faltan ${days} días`}`,
-    overdue: false,
-    soon: days <= 5,
-  };
+  if (days < 0) return { text: `hace ${-days} día${days === -1 ? "" : "s"}`, overdue: true, soon: false };
+  if (days === 0) return { text: "hoy", overdue: false, soon: true };
+  return { text: `${days} día${days === 1 ? "" : "s"}`, overdue: false, soon: days <= 5 };
 }
 
 function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit: () => void }) {
@@ -416,44 +409,53 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
   }
 
   const due = dueLabel(item.dueDateKey, today);
-  const note = item.paid
+  const tag = item.paid
     ? item.paidDate
-      ? `Pagado el ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
-      : `Vencía el ${formatDate(parseLocalDate(item.dueDateKey), "dd/MM")}`
+      ? `pagado ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
+      : "pagado"
     : due.text;
-  const Icon = item.kind === "card" ? CreditCard : item.kind === "loan" ? Banknote : Receipt;
+  const dueDate = parseLocalDate(item.dueDateKey);
 
   const body = (
     <>
       <span
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] text-white"
-        style={{ background: item.accent ?? "#FF9F0A", opacity: item.paid ? 0.5 : 1 }}
+        className={cn(
+          "flex h-10 w-10 flex-shrink-0 flex-col items-center justify-center rounded-[11px] bg-primary/10 leading-none text-primary",
+          item.paid && "opacity-50"
+        )}
       >
-        <Icon className="h-4 w-4" />
+        <span className="text-[16px] font-bold tabular-nums">{formatDate(dueDate, "dd")}</span>
+        <span className="mt-0.5 text-[10.5px] font-medium">{formatDate(dueDate, "MMM").replace(".", "")}</span>
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-foreground">{item.name}</span>
+        {item.detail ? (
+          <span className="block truncate text-[11.5px] text-muted-foreground">{item.detail}</span>
+        ) : null}
+      </span>
+      <span className="flex flex-shrink-0 flex-col items-end gap-1">
         <span
           className={cn(
-            "block truncate text-[11.5px]",
-            !item.paid && due.overdue
-              ? "font-semibold text-[#FF9F0A]"
-              : !item.paid && due.soon
-                ? "font-semibold text-primary"
-                : "text-muted-foreground"
+            "text-[14px] font-semibold tabular-nums",
+            item.paid ? "text-muted-foreground line-through" : "text-foreground"
           )}
         >
-          {note}
-          {item.detail ? ` · ${item.detail}` : ""}
+          {item.amount != null ? formatCurrency(item.amount, item.currency) : "—"}
         </span>
-      </span>
-      <span
-        className={cn(
-          "flex-shrink-0 text-[14px] font-semibold tabular-nums",
-          item.paid ? "text-muted-foreground line-through" : "text-foreground"
-        )}
-      >
-        {item.amount != null ? formatCurrency(item.amount, item.currency) : "—"}
+        <span
+          className={cn(
+            "rounded-md px-1.5 py-px text-[11px] font-semibold",
+            item.paid
+              ? "bg-emerald-500/10 text-emerald-600"
+              : due.overdue
+                ? "bg-[#FF9F0A]/15 text-[#C77700]"
+                : due.soon
+                  ? "bg-primary/10 text-primary"
+                  : "bg-muted text-muted-foreground"
+          )}
+        >
+          {tag}
+        </span>
       </span>
     </>
   );
