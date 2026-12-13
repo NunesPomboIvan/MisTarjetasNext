@@ -356,12 +356,9 @@ export function BudgetView({
             onClick={() => editLine(r)}
           />
         ))}
-        <Row
-          label="Inversiones"
-          amount={fmtMoney(s.remainder)}
-          pct={s.remainderPct}
-          negative={s.remainder < 0}
-        />
+        {/* No se puede invertir en negativo: si los destinos superan el
+            disponible, Inversiones queda en 0. */}
+        <Row label="Inversiones" amount={fmtMoney(invest)} pct={Math.max(s.remainderPct, 0)} />
         <Row
           label={customRate != null ? "Tipo de cambio del mes" : "Tipo de cambio"}
           amount={rate != null ? fmtMoney(rate) : "Configurar"}
