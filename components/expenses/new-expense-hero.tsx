@@ -16,7 +16,7 @@ import {
 import { createExpense } from "@/actions/expenses";
 import { createExpenseSplitCredits } from "@/actions/credits";
 import type { SplitPeopleOptions } from "@/lib/credits/people";
-import { ExpenseSplit, type ExpenseSplitValue } from "./expense-split";
+import { ExpenseSplit, expenseSplitError, type ExpenseSplitValue } from "./expense-split";
 import { createCategory } from "@/actions/categories";
 import { useLastCard } from "@/lib/hooks/use-last-card";
 import { receiptNote, type ParsedReceipt } from "@/lib/receipts/mercadopago";
@@ -166,7 +166,12 @@ export function NewExpenseHero({
   // el guard de "cambios sin guardar" no dispare en la redirección.
   const [savedOk, setSavedOk] = React.useState(false);
   // Dividir el consumo con otras personas: a cada una se le carga un crédito.
-  const [split, setSplit] = React.useState<ExpenseSplitValue>({ people: [], includeMe: true });
+  const [split, setSplit] = React.useState<ExpenseSplitValue>({
+    people: [],
+    includeMe: true,
+    installments: null,
+    perInstallment: null,
+  });
 
   const today = format(new Date(), "yyyy-MM-dd");
 
@@ -337,6 +342,17 @@ export function NewExpenseHero({
   }
 
   function onSubmit(data: ExpenseFormData) {
+    // Dividido: las cuotas del crédito no pueden pasarse de la parte de cada uno.
+    if (canSplit) {
+      const splitError = expenseSplitError(
+        { ...split, installments: split.installments ?? (data.installments ?? 1) },
+        discountActive ? finalPrice : data.total_amount
+      );
+      if (splitError) {
+        toast.error(splitError);
+        return;
+      }
+    }
     const payload: ExpenseFormData = {
       ...data,
       discount_percentage: discountActive ? data.discount_percentage : null,
@@ -372,7 +388,8 @@ export function NewExpenseHero({
             description: payload.description,
             currency: payload.currency,
             total: splitTotal,
-            installments: payload.installments ?? 1,
+            installments: split.installments ?? payload.installments ?? 1,
+            perInstallment: split.perInstallment,
             people: split.people,
             includeMe: split.includeMe,
           });

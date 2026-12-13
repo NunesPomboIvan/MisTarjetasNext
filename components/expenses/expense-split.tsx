@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Check, Link2, Plus, Users, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { AmountInput } from "./amount-input";
+import { InstallmentPresets } from "./installment-presets";
 import { FIELD_CARD, FIELD_ROW } from "@/components/shared/field-styles";
 import { personKey, splitShares, type SplitPerson } from "@/lib/credits/split";
 import { splitInstallments } from "@/lib/credits/validate";
@@ -16,6 +18,34 @@ export interface ExpenseSplitValue {
   people: SplitPerson[];
   /** Mi parte se descuenta y no se carga como crédito. */
   includeMe: boolean;
+  /** Cuotas del crédito (null = las mismas que el consumo). */
+  installments: number | null;
+  /** Monto de cada cuota del crédito (null = la parte dividida en las cuotas). */
+  perInstallment: number | null;
+}
+
+/** Parte de cada persona (la menor, si el redondeo deja una distinta). */
+function personShare(value: ExpenseSplitValue, total: number): number | null {
+  if (!(total > 0) || value.people.length === 0) return null;
+  const shares = splitShares(total, value.people.length + (value.includeMe ? 1 : 0));
+  return Math.min(...shares.slice(0, value.people.length));
+}
+
+/**
+ * Error de la división, o null si está bien: las cuotas del crédito nunca
+ * pueden sumar más que la parte que le corresponde a cada persona.
+ */
+export function expenseSplitError(value: ExpenseSplitValue, total: number): string | null {
+  if (value.people.length === 0) return null;
+  const share = personShare(value, total);
+  if (share == null) return "Cargá el importe del consumo para dividirlo";
+  if (value.perInstallment == null) return null;
+  if (!(value.perInstallment > 0)) return "El monto de la cuota del crédito tiene que ser mayor a 0";
+  const n = value.installments ?? 1;
+  if (Math.round(value.perInstallment * n * 100) > Math.round(share * 100)) {
+    return `Las cuotas del crédito no pueden sumar más que la parte de cada uno (${formatCurrency(share)})`;
+  }
+  return null;
 }
 
 /**
@@ -83,11 +113,13 @@ export function ExpenseSplit({
   const extra = value.people
     .filter((p) => !p.counterpartTitularId && !people.some((x) => same(x, p.debtor)))
     .map((p) => p.debtor);
-  const n = Math.max(1, installments || 1);
-  const parts = value.people.length + (value.includeMe ? 1 : 0);
-  const shares = total > 0 && value.people.length > 0 ? splitShares(total, parts) : [];
-  const share = shares[0];
-  const perInstallment = share != null && n > 1 ? splitInstallments(share, n)[0] : null;
+  // Cuotas del crédito: las del consumo, salvo que se elijan otras.
+  const n = Math.max(1, value.installments ?? (installments || 1));
+  const share = personShare(value, total);
+  const autoPer = share != null ? splitInstallments(share, n)[0] : null;
+  const per = value.perInstallment ?? autoPer;
+  const creditTotal = value.perInstallment != null ? value.perInstallment * n : share;
+  const error = expenseSplitError({ ...value, installments: n }, total);
 
   const chip = (on: boolean) =>
     cn(
@@ -192,18 +224,54 @@ export function ExpenseSplit({
         <span className="text-[11px] text-muted-foreground">(mi parte no se carga)</span>
       </label>
 
-      {share != null && (
-        <p className="text-[11px] text-muted-foreground">
-          {value.people.length === 1 ? "Te debe" : "Cada uno te debe"}{" "}
-          <span className="font-semibold text-foreground">{formatCurrency(share, currency)}</span>
-          {perInstallment != null && (
-            <>
-              {" "}en {n} cuotas de{" "}
-              <span className="font-semibold text-foreground">{formatCurrency(perInstallment, currency)}</span>
-            </>
+      {value.people.length > 0 && (
+        <div className="space-y-2 border-t border-border/60 pt-2.5">
+          <p className="text-[11px] font-semibold text-muted-foreground">Cuotas del crédito</p>
+          <InstallmentPresets
+            value={n}
+            onChange={(next) => onChange({ ...value, installments: next })}
+            size="sm"
+          />
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-[13px] font-semibold text-foreground">Monto por cuota</span>
+            <div className="w-40 [&_input]:h-9 [&_input]:rounded-lg [&_input]:bg-transparent [&_input]:text-right [&_input]:text-[13px] [&_input]:font-semibold dark:[&_input]:bg-transparent">
+              <AmountInput
+                value={per}
+                onChange={(v) => onChange({ ...value, perInstallment: v ?? null })}
+                prefix={currency === "USD" ? "US$" : "$"}
+                invalid={!!error}
+              />
+            </div>
+          </div>
+          {value.perInstallment != null && (
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, perInstallment: null })}
+              className="text-[11px] font-semibold text-primary"
+            >
+              Dividir la parte en partes iguales
+            </button>
           )}
-          . Se carga en Créditos.
-        </p>
+          {error ? (
+            <p className="text-[11px] font-medium text-destructive">{error}</p>
+          ) : (
+            share != null &&
+            creditTotal != null && (
+              <p className="text-[11px] text-muted-foreground">
+                {value.people.length === 1 ? "Te debe" : "Cada uno te debe"}{" "}
+                <span className="font-semibold text-foreground">{formatCurrency(creditTotal, currency)}</span>
+                {n > 1 && per != null && (
+                  <>
+                    {" "}en {n} cuotas de{" "}
+                    <span className="font-semibold text-foreground">{formatCurrency(per, currency)}</span>
+                  </>
+                )}
+                {creditTotal < share - 0.005 && <> (le corresponde {formatCurrency(share, currency)})</>}
+                . Se carga en Créditos.
+              </p>
+            )
+          )}
+        </div>
       )}
     </div>
   );

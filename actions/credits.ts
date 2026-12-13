@@ -185,7 +185,10 @@ export interface ExpenseSplitInput {
   currency: Currency;
   /** Total del consumo (con el descuento aplicado). */
   total: number;
+  /** Cuotas del crédito (pueden ser distintas a las del consumo). */
   installments: number;
+  /** Monto de cada cuota (null = la parte dividida en las cuotas). */
+  perInstallment?: number | null;
   people: SplitPerson[];
   /** Mi parte se descuenta y no se carga como crédito. */
   includeMe: boolean;
@@ -230,7 +233,17 @@ export async function createExpenseSplitCredits(input: ExpenseSplitInput): Promi
     installments: n,
     kind: "credit",
   };
-  return createCredits(splitCreditInput(base, input.people, input.includeMe));
+  const inputs = splitCreditInput(base, input.people, input.includeMe);
+  const per = input.perInstallment;
+  if (per == null) return createCredits(inputs);
+
+  // Cuotas a mano: nunca más que la parte que le corresponde a cada uno.
+  if (!(per > 0)) return { success: false, error: "El monto de la cuota tiene que ser mayor a 0" };
+  const share = Math.min(...inputs.map((i) => (i.amounts ? i.amounts.reduce((s, a) => s + a, 0) : i.amount)));
+  if (Math.round(per * n * 100) > Math.round(share * 100)) {
+    return { success: false, error: "Las cuotas del crédito no pueden sumar más que la parte de cada uno" };
+  }
+  return createCredits(inputs.map((i) => ({ ...i, amount: per, amounts: undefined })));
 }
 
 export async function updateCredit(id: string, input: CreditInput): Promise<CreditResult> {
