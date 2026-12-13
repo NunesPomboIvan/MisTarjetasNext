@@ -532,6 +532,64 @@ export interface Database {
         };
         Relationships: [];
       };
+      budget_funds: {
+        Row: {
+          id: string;
+          user_id: string;
+          titular_id: string | null;
+          name: string;
+          kind: "bank" | "wallet" | "cash";
+          currency: Currency;
+          sort_order: number;
+          archived: boolean;
+          /** Sin la migración 0030 no viene (= true). */
+          in_budget?: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          titular_id?: string | null;
+          name: string;
+          kind?: "bank" | "wallet" | "cash";
+          currency?: Currency;
+          sort_order?: number;
+          archived?: boolean;
+          in_budget?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          titular_id?: string | null;
+          name?: string;
+          kind?: "bank" | "wallet" | "cash";
+          currency?: Currency;
+          sort_order?: number;
+          archived?: boolean;
+          in_budget?: boolean;
+        };
+        Relationships: [];
+      };
+      budget_fund_balances: {
+        Row: {
+          fund_id: string;
+          user_id: string;
+          month: string;
+          amount: number;
+          updated_at: string;
+        };
+        Insert: {
+          fund_id: string;
+          user_id: string;
+          month: string;
+          amount?: number;
+          updated_at?: string;
+        };
+        Update: {
+          amount?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       budget_months: {
         Row: {
           user_id: string;
@@ -791,6 +849,8 @@ export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
 export type CreditPayment = Tables<"credit_payments">;
 export type Investment = Tables<"investments">;
+export type BudgetFund = Tables<"budget_funds">;
+export type BudgetFundBalance = Tables<"budget_fund_balances">;
 export type CreditKind = "credit" | "debt";
 export type Bill = Tables<"bills">;
 export type BillPayment = Tables<"bill_payments">;

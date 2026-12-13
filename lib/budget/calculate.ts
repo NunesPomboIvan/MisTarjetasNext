@@ -3,7 +3,7 @@
  *
  * Cuentas del presupuesto mensual (Cuenta → Presupuesto). Replica la planilla:
  *
- *   Ingresos + Créditos − Tarjetas/Préstamos − Gastos − Deudas = Disponible
+ *   Dinero al inicio + Ingresos + Créditos − Tarjetas/Préstamos − Gastos − Deudas = Disponible
  *
  * El disponible se reparte en "destinos" (USD inmueble, USD personales…) y lo
  * que sobra queda como "Inversiones". Inversión total = Inversiones + los
@@ -43,6 +43,8 @@ export interface BudgetSummary {
   expenses: BudgetRow[];
   allocations: BudgetRow[];
   credits: number;
+  /** Dinero disponible al empezar el mes (en pesos). */
+  opening: number;
   /** Deudas a pagar en el mes (en pesos). */
   debts: number;
   cardsLoans: number;
@@ -69,6 +71,8 @@ interface BudgetParams {
   rate: number | null;
   /** Gastado del mes por categoría (renglones conectados a alguna). */
   categorySpend?: Record<string, CategorySpend>;
+  /** Dinero disponible al empezar el mes (en pesos): se suma al disponible. */
+  opening?: number;
 }
 
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
@@ -85,6 +89,7 @@ export function computeBudget({
   cardsLoans,
   rate,
   categorySpend = {},
+  opening = 0,
 }: BudgetParams): BudgetSummary {
   const rows = [...lines]
     .filter((l) => !l.archived)
@@ -123,7 +128,7 @@ export function computeBudget({
 
   const totalIncome = sum(incomes) + creditsTotal;
   const totalExpense = sum(expenses) + cardsLoans + debtsTotal;
-  const available = totalIncome - totalExpense;
+  const available = opening + totalIncome - totalExpense;
   const allocated = sum(allocations);
   const remainder = available - allocated;
 
@@ -137,6 +142,7 @@ export function computeBudget({
     expenses,
     allocations,
     credits: creditsTotal,
+    opening,
     debts: debtsTotal,
     cardsLoans,
     totalIncome,

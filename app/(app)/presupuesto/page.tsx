@@ -20,6 +20,7 @@ import { lineCategoryIds } from "@/lib/budget/line-categories";
 import { budgetStartMonth } from "@/lib/budget/settled";
 import type {
   Bill,
+  BudgetFund,
   BudgetLine,
   Card,
   Category,
@@ -93,6 +94,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: billPayments },
     { data: paidPeriods },
     { data: categories },
+    { data: funds, error: fundsError },
+    { data: fundBalances },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
@@ -119,6 +122,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       .eq("paid", true),
     // Para sumar las subcategorías al renglón de su madre.
     supabase.from("categories").select("*").or(`user_id.eq.${userId},user_id.is.null`),
+    // Dinero disponible (migración 0029): sin la tabla no se muestra la sección.
+    supabase.from("budget_funds").select("*").eq("user_id", userId).order("sort_order"),
+    supabase.from("budget_fund_balances").select("fund_id, month, amount").eq("user_id", userId),
   ]);
 
   const header = (
@@ -283,6 +289,10 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
+        funds={
+          fundsError ? null : forActiveTitular((funds ?? []) as BudgetFund[], titulares, activeTitularId)
+        }
+        fundBalances={(fundBalances ?? []).map((b) => ({ ...b, amount: Number(b.amount) }))}
         otherTitulares={titulares
           .filter((t) => t.id !== activeTitularId)
           .map((t) => ({ id: t.id, name: t.name.trim() }))}
