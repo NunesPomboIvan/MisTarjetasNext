@@ -276,30 +276,31 @@ export function BillsView({
 
   return (
     <>
-      <nav className="flex items-center justify-between rounded-full border border-border bg-card px-1.5 py-1.5">
-        <button
-          type="button"
-          aria-label="Mes anterior"
-          disabled={month <= minMonth}
-          onClick={() => goTo(-1)}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
-        <button
-          type="button"
-          aria-label="Mes siguiente"
-          disabled={month >= maxMonth}
-          onClick={() => goTo(1)}
-          className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
-      </nav>
-
-      <section className="glass-card rounded-[20px] px-5 py-[18px]">
-        <p className="text-[12px] font-medium text-muted-foreground">Falta pagar en {monthLabel}</p>
+      {/* Resumen, como en Presupuesto: el mes con sus flechas arriba y lo
+          que falta pagar abajo, en una sola tarjeta. */}
+      <section className="glass-card rounded-[20px] px-5 pb-[18px] pt-2.5">
+        <nav className="-mx-2.5 mb-3.5 flex items-center justify-between border-b border-border pb-2.5">
+          <button
+            type="button"
+            aria-label="Mes anterior"
+            disabled={month <= minMonth}
+            onClick={() => goTo(-1)}
+            className="flex h-9 w-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <span className="font-display text-[16px] font-semibold text-foreground">{monthLabel}</span>
+          <button
+            type="button"
+            aria-label="Mes siguiente"
+            disabled={month >= maxMonth}
+            onClick={() => goTo(1)}
+            className="flex h-9 w-9 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-90 disabled:opacity-30"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </nav>
+        <p className="text-[12px] font-medium text-muted-foreground">Falta pagar</p>
         <p className="mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums text-foreground">
           {formatCurrency(pendingTotal)}
         </p>

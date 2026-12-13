@@ -3,7 +3,6 @@ import { getActiveTitularId } from "@/lib/titulares/server";
 import { computeDuesByMonth, shiftMonthKey } from "@/lib/vencimientos";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
-import { SectionHeader } from "@/components/shared/section-header";
 import { BillsView, type MonthDues } from "@/components/bills/bills-view";
 import { matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
 import type {
@@ -125,7 +124,6 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
 
   return (
     <div className="space-y-5">
-      <SectionHeader title="Vencimientos" />
       {billsError && (
         <p className="rounded-[20px] border border-border bg-card p-4 text-[13px] text-muted-foreground">
           Para cargar servicios falta aplicar la migración{" "}
