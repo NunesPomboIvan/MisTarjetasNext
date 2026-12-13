@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { CreditCard, ReceiptText, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
+import { CreditCard, CalendarClock, PiggyBank, MoreHorizontal, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GuardedLink } from "./guarded-link";
 import { useNavigationBlocker } from "./navigation-blocker";
@@ -23,7 +23,7 @@ function buildNavItems(): NavItem[] {
   return [
     { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p === "/" || p.startsWith("/presupuesto") },
     { href: "/tarjetas",       label: "Tarjetas", icon: CreditCard,     match: (p) => p.startsWith("/tarjetas") || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
-    { href: "/vencimientos",   label: "Vencimientos", icon: ReceiptText, match: (p) => p.startsWith("/vencimientos") || p.startsWith("/periodos") },
+    { href: "/vencimientos",   label: "Vencimientos", icon: CalendarClock, match: (p) => p.startsWith("/vencimientos") || p.startsWith("/periodos") },
     { href: "/more",           label: "Cuenta",   icon: MoreHorizontal, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") },
   ];
 }

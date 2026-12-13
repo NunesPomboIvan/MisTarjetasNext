@@ -12,7 +12,7 @@ import {
   HandCoins,
   HandHelping,
   PiggyBank,
-  ReceiptText,
+  CalendarClock,
   TrendingUp,
 } from "lucide-react";
 import { SignOutButton } from "@/components/shared/sign-out-button";
@@ -101,7 +101,7 @@ export default async function MorePage() {
         />
         <MoreRow
           href="/vencimientos"
-          icon={<ReceiptText />}
+          icon={<CalendarClock />}
           color="#FF9F0A"
           label="Vencimientos"
         />
