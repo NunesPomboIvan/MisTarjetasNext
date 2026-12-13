@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Undo2 } from "lucide-react";
 import {
   addBudgetEntry,
   setBudgetAmount,
@@ -51,7 +51,13 @@ import type { CategorySpend, CategorySpendByMonth, CategorySpendItem } from "@/l
 import { lineCategoryIds, lineSpend } from "@/lib/budget/line-categories";
 import { useSavingsCardPrefs } from "@/lib/budget/savings-card-prefs";
 import { countsForMonth, FUND_KINDS, openingBalance } from "@/lib/budget/funds";
-import { FundsSheet } from "@/components/budget/funds-sheet";
+import {
+  FUND_COLOR,
+  FUND_ICON,
+  FundDetailSheet,
+  FundIconRow,
+  FundsSheet,
+} from "@/components/budget/funds-sheet";
 import type { BudgetFund, BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
@@ -215,6 +221,19 @@ export function BudgetView({
     fundBalances.filter((b) => b.month === month).map((b) => [b.fund_id, b.amount] as const)
   );
   const [fundsOpen, setFundsOpen] = useState(false);
+  // Un lugar por dentro: sus saldos mes a mes.
+  const [fundDetail, setFundDetail] = useState<BudgetFund | null>(null);
+  const prevMonthLabel = monthLabelOf(shiftMonthKey(month, -1));
+  const fundSubtitle = (f: BudgetFund) =>
+    countsForMonth(f)
+      ? FUND_KINDS.find((k) => k.value === f.kind)?.label
+      : "No es para el mes · no se suma";
+  // Último saldo cargado de un lugar hasta este mes (para verlo aunque el mes
+  // arranque con lo que sobró).
+  const lastBalanceOf = (f: BudgetFund) =>
+    fundBalances
+      .filter((b) => b.fund_id === f.id && b.month <= month)
+      .sort((a, b) => b.month.localeCompare(a.month))[0];
 
   // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
   // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
@@ -331,7 +350,8 @@ export function BudgetView({
       {/* Las altas van en el "+" de cada sección (antes eran filas "Agregar…"
           que alargaban la lista). Créditos y deudas sólo si hay en el mes. */}
       {/* Dinero disponible: con cuánto arranca el mes (bancos, billeteras,
-          efectivo). Se suma al disponible. Sin la migración 0029, no está. */}
+          efectivo). Se suma al disponible. Cada lugar se toca para ver sus
+          saldos mes a mes. Sin la migración 0029, no está. */}
       {funds != null && (
         <BudgetSection
           title="Dinero disponible"
@@ -339,59 +359,68 @@ export function BudgetView({
           sign="+"
           add={[{ label: "Cargar saldos", onClick: () => setFundsOpen(true) }]}
         >
-          {opening.source === "real" ? (
+          {opening.source === "carry" && (
             <>
-              {activeFunds
-                .filter((f) => monthFundBalances[f.id] != null)
-                .map((f) => (
-                  <Row
-                    key={f.id}
-                    label={f.name}
-                    subtitle={
-                      countsForMonth(f)
-                        ? FUND_KINDS.find((k) => k.value === f.kind)?.label
-                        : "No es para el mes · no se suma"
-                    }
-                    amount={fmtMoney(monthFundBalances[f.id], f.currency)}
-                    onClick={() => setFundsOpen(true)}
-                  />
-                ))}
-              {opening.carried != null && opening.carried !== opening.amount && (
-                <Row
-                  label={`Sobrante calculado de ${monthLabelOf(shiftMonthKey(month, -1))}`}
-                  subtitle={`Diferencia con lo real: ${fmtMoney(opening.amount - opening.carried)}`}
-                  amount={fmtMoney(opening.carried)}
-                />
-              )}
-            </>
-          ) : opening.source === "carry" ? (
-            <>
-              <Row
-                label={`Sobrante de ${monthLabelOf(shiftMonthKey(month, -1))}`}
-                subtitle="Calculado · tocá para cargar los saldos reales"
+              <FundIconRow
+                icon={Undo2}
+                color="#888780"
+                label={`Sobrante de ${prevMonthLabel}`}
+                subtitle="Calculado · tocá para ajustar"
                 amount={fmtMoney(opening.amount)}
                 onClick={() => setFundsOpen(true)}
               />
-              {/* Lo que no es para el mes (plazo fijo, ahorro) se ve igual. */}
-              {activeFunds
-                .filter((f) => !countsForMonth(f) && monthFundBalances[f.id] != null)
-                .map((f) => (
-                  <Row
-                    key={f.id}
-                    label={f.name}
-                    subtitle="No es para el mes · no se suma"
-                    amount={fmtMoney(monthFundBalances[f.id], f.currency)}
-                    onClick={() => setFundsOpen(true)}
-                  />
-                ))}
+              <FundIconRow
+                icon={RefreshCw}
+                action
+                label="Cargar saldos reales de cada cuenta"
+                onClick={() => setFundsOpen(true)}
+              />
             </>
-          ) : (
-            <Row
-              label="Cargar dinero disponible"
-              subtitle="Bancos, billeteras o efectivo con los que arrancás el mes"
-              amount=""
+          )}
+          {activeFunds.map((f) => {
+            const current = monthFundBalances[f.id];
+            const last = current == null ? lastBalanceOf(f) : undefined;
+            return (
+              <FundIconRow
+                key={f.id}
+                icon={FUND_ICON[f.kind]}
+                color={FUND_COLOR[f.kind]}
+                label={f.name}
+                subtitle={
+                  current != null
+                    ? fundSubtitle(f)
+                    : last
+                      ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
+                      : "Sin saldo cargado"
+                }
+                amount={current != null ? fmtMoney(current, f.currency) : undefined}
+                onClick={() => setFundDetail(f)}
+              />
+            );
+          })}
+          {opening.source === "real" && opening.carried != null && opening.carried !== opening.amount && (
+            <FundIconRow
+              icon={Undo2}
+              color="#888780"
+              label={`Sobrante calculado de ${prevMonthLabel}`}
+              subtitle={`Diferencia con lo real: ${fmtMoney(opening.amount - opening.carried)}`}
+              amount={fmtMoney(opening.carried)}
               onClick={() => setFundsOpen(true)}
             />
+          )}
+          <FundIconRow
+            icon={Plus}
+            action
+            label="Agregar banco o efectivo"
+            onClick={() => setFundsOpen(true)}
+          />
+          {/* Lo que sobra del mes pasa al siguiente. */}
+          {opening.source !== "none" && (
+            <p className="bg-primary/10 px-4 py-2.5 text-[12.5px] text-primary dark:bg-[#0A2540] dark:text-[#5AA8FF]">
+              Sobra en {monthLabel}:{" "}
+              <span className="font-semibold tabular-nums">{fmtMoney(Math.max(s.remainder, 0))}</span> → pasa a{" "}
+              {monthLabelOf(shiftMonthKey(month, 1))}
+            </p>
           )}
         </BudgetSection>
       )}
@@ -481,6 +510,17 @@ export function BudgetView({
         multiCategory={editing?.kind === "line" && lineCategoryIds(editing.row.line).length > 1}
         pace={pace}
         history={history}
+      />
+
+      <FundDetailSheet
+        fund={fundDetail}
+        balances={fundBalances.filter((b) => b.fund_id === fundDetail?.id)}
+        month={month}
+        onLoad={() => {
+          setFundDetail(null);
+          setFundsOpen(true);
+        }}
+        onClose={() => setFundDetail(null)}
       />
 
       <FundsSheet

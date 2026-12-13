@@ -17,7 +17,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
+import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
+import { parseLocalDate } from "@/lib/periods/calculate";
 import { countsForMonth, FUND_KINDS, type FundKind } from "@/lib/budget/funds";
 import type { BudgetFund, Currency } from "@/lib/supabase/database.types";
 
@@ -26,6 +27,145 @@ export const FUND_ICON: Record<FundKind, typeof Building2> = {
   wallet: Smartphone,
   cash: Banknote,
 };
+
+/** Color del cuadradito de cada tipo de lugar. */
+export const FUND_COLOR: Record<FundKind, string> = {
+  bank: "#1D4ED8",
+  wallet: "#00A3E0",
+  cash: "#1D9E75",
+};
+
+/** Fila con ícono de color (como los vencimientos): lugares, sobrante, acciones. */
+export function FundIconRow({
+  icon: Icon,
+  color,
+  label,
+  subtitle,
+  amount,
+  action,
+  onClick,
+}: {
+  icon: typeof Building2;
+  /** Fondo del cuadradito; sin color es una acción (texto azul, sin fondo). */
+  color?: string;
+  label: string;
+  subtitle?: string;
+  amount?: string;
+  action?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
+    >
+      {action ? (
+        <Icon className="h-4 w-4 flex-shrink-0 text-primary" />
+      ) : (
+        <span
+          className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] text-white"
+          style={{ background: color }}
+        >
+          <Icon className="h-4 w-4" />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span
+          className={cn(
+            "block truncate text-[14px] font-medium",
+            action ? "text-primary" : "text-foreground"
+          )}
+        >
+          {label}
+        </span>
+        {subtitle && <span className="block truncate text-[12px] text-muted-foreground">{subtitle}</span>}
+      </span>
+      {amount && (
+        <span className="flex-shrink-0 text-[14px] font-semibold tabular-nums text-foreground">{amount}</span>
+      )}
+    </button>
+  );
+}
+
+const monthLabelOf = (key: string) =>
+  capitalize(formatDate(parseLocalDate(`${key}-01`), "MMMM yyyy"));
+
+/** Un lugar por dentro: sus saldos mes a mes (los cargados). */
+export function FundDetailSheet({
+  fund,
+  balances,
+  month,
+  onLoad,
+  onClose,
+}: {
+  fund: BudgetFund | null;
+  /** Saldos cargados de este lugar, de todos los meses. */
+  balances: { month: string; amount: number }[];
+  /** Mes que se está viendo en el presupuesto. */
+  month: string;
+  /** Abre la carga de saldos del mes. */
+  onLoad: () => void;
+  onClose: () => void;
+}) {
+  const rows = [...balances].sort((a, b) => b.month.localeCompare(a.month));
+  const Icon = fund ? FUND_ICON[fund.kind] : Building2;
+  return (
+    <Sheet open={fund != null} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+      >
+        {fund && (
+          <>
+            <SheetHeader>
+              <SheetTitle className="flex items-center gap-2.5">
+                <span
+                  className="flex h-8 w-8 items-center justify-center rounded-[10px] text-white"
+                  style={{ background: FUND_COLOR[fund.kind] }}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                {fund.name}
+              </SheetTitle>
+              <SheetDescription>
+                {FUND_KINDS.find((k) => k.value === fund.kind)?.label} ·{" "}
+                {fund.currency === "USD" ? "Dólares" : "Pesos"} ·{" "}
+                {countsForMonth(fund) ? "Cuenta para el disponible del mes" : "No es para el mes"}
+              </SheetDescription>
+            </SheetHeader>
+            <div className="space-y-4 px-4 pb-4">
+              {rows.length === 0 ? (
+                <p className="text-[13px] text-muted-foreground">Todavía no le cargaste ningún saldo.</p>
+              ) : (
+                <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+                  {rows.map((b) => (
+                    <div key={b.month} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <span
+                        className={cn(
+                          "text-[14px]",
+                          b.month === month ? "font-semibold text-foreground" : "text-muted-foreground"
+                        )}
+                      >
+                        {monthLabelOf(b.month)}
+                      </span>
+                      <span className="text-[14px] font-semibold tabular-nums text-foreground">
+                        {formatCurrency(b.amount, fund.currency)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Button className="btn-glass-primary h-10 w-full" onClick={onLoad}>
+                Cargar saldos de {monthLabelOf(month)}
+              </Button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 /**
  * Saldos reales de un mes: cuánta plata hay en cada banco, billetera o en
