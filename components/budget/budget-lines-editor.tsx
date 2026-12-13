@@ -32,6 +32,7 @@ import {
 } from "@/lib/budget/optimistic";
 import { validateBudgetLine } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
+import { useSavingsCardPrefs, type SavingsCardPrefs } from "@/lib/budget/savings-card-prefs";
 import { nestCategories } from "@/lib/categories";
 import { categoriesTakenByOtherLines, lineCategoryIds } from "@/lib/budget/line-categories";
 import type { BudgetLine, BudgetLineKind, Category } from "@/lib/supabase/database.types";
@@ -77,6 +78,21 @@ export function BudgetLinesEditor({
     } else {
       mutate({ type: "create", tempId: newTempId(), input }, () => createBudgetLine(input));
     }
+  }
+
+  /** Muestra u oculta un destino en la tarjeta de Ahorro (y lo suma o no al total). */
+  function toggleSavings(line: BudgetLine) {
+    if (isTempId(line.id)) {
+      toast.info("Guardando… probá de nuevo en un momento");
+      return;
+    }
+    save(line, {
+      name: line.name,
+      kind: line.kind,
+      currency: line.currency,
+      default_amount: Number(line.default_amount),
+      is_investment: !line.is_investment,
+    });
   }
 
   function remove(line: BudgetLine) {
@@ -128,7 +144,7 @@ export function BudgetLinesEditor({
                     </span>
                     <span className="block truncate text-[12px] text-muted-foreground">
                       Fijo: {formatCurrency(Number(line.default_amount), line.currency)}
-                      {line.is_investment ? " · Inversión" : ""}
+                      {line.is_investment ? " · En Ahorro" : ""}
                       {(() => {
                         const cats = lineCategoryIds(line).flatMap((id) => categoryById.get(id) ?? []);
                         if (cats.length === 0) return "";
@@ -162,6 +178,11 @@ export function BudgetLinesEditor({
         );
       })}
 
+      <SavingsCardSection
+        allocations={lines.filter((l) => l.kind === "allocation")}
+        onToggleLine={toggleSavings}
+      />
+
       <LineSheet
         key={editing ? (editing.line?.id ?? `new-${editing.kind}`) : "none"}
         editing={editing}
@@ -174,6 +195,94 @@ export function BudgetLinesEditor({
         onClose={() => setEditing(null)}
       />
     </>
+  );
+}
+
+/**
+ * Qué se ve en la tarjeta de Ahorro (arriba del presupuesto): los destinos se
+ * guardan en el renglón (también cuentan para el total); Inversiones y Ahorro
+ * se guardan en el dispositivo.
+ */
+function SavingsCardSection({
+  allocations,
+  onToggleLine,
+}: {
+  allocations: BudgetLine[];
+  onToggleLine: (line: BudgetLine) => void;
+}) {
+  const { prefs, setPref } = useSavingsCardPrefs();
+  const fixed: { key: keyof SavingsCardPrefs; name: string; detail: string }[] = [
+    { key: "showInvestments", name: "Inversiones", detail: "Lo que sobra · en $" },
+    { key: "showSavings", name: "Ahorro", detail: "El total · en US$" },
+  ];
+  return (
+    <section className="space-y-2">
+      <div className="px-1">
+        <h2 className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+          Tarjeta de Ahorro
+        </h2>
+        <p className="text-[12px] text-muted-foreground">Qué se ve debajo del total del mes</p>
+      </div>
+      <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+        {allocations.map((line) => (
+          <SwitchRow
+            key={line.id}
+            name={line.name}
+            detail={`Destino · en ${line.currency === "USD" ? "US$" : "$"}`}
+            checked={line.is_investment}
+            onChange={() => onToggleLine(line)}
+          />
+        ))}
+        {fixed.map((f) => (
+          <SwitchRow
+            key={f.key}
+            name={f.name}
+            detail={f.detail}
+            checked={prefs[f.key]}
+            onChange={() => setPref(f.key, !prefs[f.key])}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function SwitchRow({
+  name,
+  detail,
+  checked,
+  onChange,
+}: {
+  name: string;
+  detail: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-3">
+      <span className="min-w-0">
+        <span className="block truncate text-[14px] font-medium text-foreground">{name}</span>
+        <span className="block truncate text-[12px] text-muted-foreground">{detail}</span>
+      </span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={`Mostrar ${name} en la tarjeta de Ahorro`}
+        onClick={onChange}
+        className={cn(
+          "relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200",
+          checked ? "bg-primary" : "bg-input"
+        )}
+      >
+        <span
+          className={cn(
+            "pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-lg transition-transform duration-200",
+            checked ? "translate-x-5" : "translate-x-0"
+          )}
+        />
+      </button>
+    </div>
   );
 }
 
@@ -393,10 +502,10 @@ function LineSheet({
               <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
                 <span>
                   <span className="block text-[13px] font-semibold text-foreground">
-                    Cuenta como inversión
+                    Mostrar en la tarjeta de Ahorro
                   </span>
                   <span className="block text-[12px] text-muted-foreground">
-                    Se suma a &quot;Inversión total&quot;
+                    Se suma al total del mes, arriba del presupuesto
                   </span>
                 </span>
                 <input

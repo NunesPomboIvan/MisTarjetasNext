@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SlidersHorizontal } from "lucide-react";
+import { Settings } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { creditsForTitular } from "@/lib/credits/titular";
@@ -135,7 +135,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
             aria-label="Editar renglones"
             className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <SlidersHorizontal className="h-[18px] w-[18px]" />
+            <Settings className="h-[18px] w-[18px]" />
           </Link>
         }
       />

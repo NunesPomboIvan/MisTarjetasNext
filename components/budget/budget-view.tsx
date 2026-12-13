@@ -49,6 +49,7 @@ import { validateBudgetEntry } from "@/lib/budget/validate";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
 import type { CategorySpend, CategorySpendByMonth, CategorySpendItem } from "@/lib/budget/categories";
 import { lineCategoryIds, lineSpend } from "@/lib/budget/line-categories";
+import { useSavingsCardPrefs } from "@/lib/budget/savings-card-prefs";
 import type { BudgetLine, Currency } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
@@ -163,6 +164,8 @@ export function BudgetView({
 
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
+  // Qué renglones fijos se ven en la tarjeta de Ahorro (se elige en Renglones).
+  const { prefs: savingsPrefs } = useSavingsCardPrefs();
   // Créditos / deudas del mes por persona, compensados: si alguien te debe
   // y le debés, queda sólo el saldo, en créditos o en deudas según quién
   // debe más (total en pesos).
@@ -258,20 +261,27 @@ export function BudgetView({
           {fmtMoney(s.investmentTotal)}
         </p>
 
-        {/* Cómo se reparte, en pesos: los destinos de inversión (USD
+        {/* Cómo se reparte: los destinos marcados para la tarjeta (USD
             Personales), que se tocan para editarlos, e Inversiones. Cierra
-            con el Ahorro: todo eso en dólares. */}
+            con el Ahorro: todo eso en dólares. Qué se ve se elige en
+            Renglones → Tarjeta de Ahorro. */}
+        {(investRows.length > 0 || savingsPrefs.showInvestments) && (
         <div className="mt-4 space-y-1.5 border-t border-border pt-3">
           {investRows.map(({ row: r, amount }) => (
             <SavingsLine
               key={r.line.id}
               label={r.line.name}
-              value={fmtMoney(amount)}
+              // Los renglones en dólares (USD Personales) se ven en dólares.
+              value={
+                r.line.currency === "USD" && rate ? fmtMoney(amount / rate, "USD") : fmtMoney(amount)
+              }
               onClick={() => editLine(r)}
             />
           ))}
-          <SavingsLine label="Inversiones" value={fmtMoney(invest)} />
+          {savingsPrefs.showInvestments && <SavingsLine label="Inversiones" value={fmtMoney(invest)} />}
         </div>
+        )}
+        {savingsPrefs.showSavings && (
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
           <span className="text-[14px] font-semibold text-foreground">Ahorro</span>
           {savingsUsd != null ? (
@@ -282,6 +292,7 @@ export function BudgetView({
             <span className="text-[12px] text-muted-foreground">Configurá el tipo de cambio</span>
           )}
         </div>
+        )}
       </section>
 
       {month < currentMonth && <MonthClosing rows={s.expenses} monthLabel={monthLabel} />}
