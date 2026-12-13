@@ -3,6 +3,7 @@ import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { getMpCommissions } from "@/lib/commissions/server";
 import { AddFlow } from "@/components/shared/add-flow";
+import { loadSplitPeople } from "@/lib/credits/people";
 
 export const metadata = { title: "Nuevo consumo" };
 
@@ -26,7 +27,7 @@ export default async function NewExpensePage({
     .order("name");
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
 
-  const [cardsResult, categoriesResult, globalRate, mpCommissions] = await Promise.all([
+  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions] = await Promise.all([
     cardsQuery,
     supabase
       .from("categories")
@@ -36,6 +37,7 @@ export default async function NewExpensePage({
       .order("name"),
     getGlobalExchangeRate(),
     getMpCommissions(),
+    loadSplitPeople(),
   ]);
 
   return (
@@ -49,6 +51,7 @@ export default async function NewExpensePage({
         recurringMode={recurring === "1"}
         globalRate={globalRate?.rate ?? null}
       mpCommissions={mpCommissions}
+        splitOptions={splitOptions}
       />
     </div>
   );

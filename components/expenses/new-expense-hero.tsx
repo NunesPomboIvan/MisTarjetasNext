@@ -14,6 +14,9 @@ import {
   type DiscountDistribution,
 } from "@/lib/expenses/installments";
 import { createExpense } from "@/actions/expenses";
+import { createExpenseSplitCredits } from "@/actions/credits";
+import type { SplitPeopleOptions } from "@/lib/credits/people";
+import { ExpenseSplit, type ExpenseSplitValue } from "./expense-split";
 import { createCategory } from "@/actions/categories";
 import { useLastCard } from "@/lib/hooks/use-last-card";
 import { receiptNote, type ParsedReceipt } from "@/lib/receipts/mercadopago";
@@ -111,6 +114,8 @@ interface NewExpenseHeroProps {
    * para habilitar/deshabilitar el botón de guardar.
    */
   onStateChange?: (state: { canSave: boolean; saving: boolean }) => void;
+  /** Personas para "Dividir con…" (se les carga un crédito por su parte). */
+  splitOptions?: SplitPeopleOptions;
 }
 
 /** Descripciones rápidas para los gastos propios de la tarjeta */
@@ -137,6 +142,7 @@ export function NewExpenseHero({
   mpCommissions,
   formId,
   onStateChange,
+  splitOptions,
 }: NewExpenseHeroProps) {
   const router = useRouter();
   const { lastCardId, setLastCardId } = useLastCard();
@@ -159,6 +165,8 @@ export function NewExpenseHero({
   // Se pone en true justo antes de navegar tras un guardado exitoso, para que
   // el guard de "cambios sin guardar" no dispare en la redirección.
   const [savedOk, setSavedOk] = React.useState(false);
+  // Dividir el consumo con otras personas: a cada una se le carga un crédito.
+  const [split, setSplit] = React.useState<ExpenseSplitValue>({ people: [], includeMe: true });
 
   const today = format(new Date(), "yyyy-MM-dd");
 
@@ -290,6 +298,8 @@ export function NewExpenseHero({
         : totalAmount * (discountPct / 100)
       : 0;
   const finalPrice = totalAmount ? Math.max(0, totalAmount - discountCalc) : 0;
+  // Se divide un consumo en cuotas o único (no un fijo mensual ni una devolución).
+  const canSplit = !!splitOptions && !recurring && (totalAmount ?? 0) >= 0;
 
   // Auto-cálculo del monto por cuota
   React.useEffect(() => {
@@ -352,7 +362,32 @@ export function NewExpenseHero({
       if (result.success) {
         setLastCardId(payload.card_id);
         setSavedOk(true);
-        toast.success("Consumo registrado");
+        // Dividido: un crédito por persona con su parte, en las mismas cuotas.
+        const splitTotal = discountActive ? finalPrice : payload.total_amount;
+        if (canSplit && split.people.length > 0 && splitTotal > 0) {
+          const r = await createExpenseSplitCredits({
+            cardId: payload.card_id,
+            expenseDate: payload.expense_date,
+            nextPeriod: payload.next_period,
+            description: payload.description,
+            currency: payload.currency,
+            total: splitTotal,
+            installments: payload.installments ?? 1,
+            people: split.people,
+            includeMe: split.includeMe,
+          });
+          if (r.success) {
+            toast.success(
+              split.people.length === 1
+                ? `Consumo registrado y crédito cargado a ${split.people[0].debtor}`
+                : `Consumo registrado y créditos cargados a ${split.people.length} personas`
+            );
+          } else {
+            toast.error(`Consumo registrado, pero no se cargaron los créditos: ${r.error}`);
+          }
+        } else {
+          toast.success("Consumo registrado");
+        }
         router.push(payload.card_id ? `/cards/${payload.card_id}` : "/expenses");
         router.refresh();
         return;
@@ -719,6 +754,19 @@ export function NewExpenseHero({
                 </div>
               )}
             </div>
+          )}
+
+          {/* Dividir con otras personas: a cada una se le carga un crédito */}
+          {canSplit && splitOptions && (
+            <ExpenseSplit
+              people={splitOptions.people}
+              otherTitulares={splitOptions.otherTitulares}
+              value={split}
+              onChange={setSplit}
+              total={discountActive ? finalPrice : (totalAmount ?? 0)}
+              installments={installments ?? 1}
+              currency={currency}
+            />
           )}
 
           {/* Información adicional — sin título, el placeholder alcanza */}

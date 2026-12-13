@@ -3,6 +3,7 @@ import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { getMpCommissions } from "@/lib/commissions/server";
 import { AddFlow } from "@/components/shared/add-flow";
+import { loadSplitPeople } from "@/lib/credits/people";
 import { parseMercadoPagoReceipt, receiptNote } from "@/lib/receipts/mercadopago";
 import type { ReceiptPrefill } from "@/components/expenses/new-expense-hero";
 
@@ -45,7 +46,7 @@ export default async function NuevoPage({
     .order("name");
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
 
-  const [cardsResult, categoriesResult, globalRate, mpCommissions] = await Promise.all([
+  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions] = await Promise.all([
     cardsQuery,
     supabase
       .from("categories")
@@ -55,6 +56,7 @@ export default async function NuevoPage({
       .order("name"),
     getGlobalExchangeRate(),
     getMpCommissions(),
+    loadSplitPeople(),
   ]);
 
   // Comprobante compartido desde Mercado Pago (Atajo de iOS).
@@ -84,6 +86,7 @@ export default async function NuevoPage({
       mpCommissions={mpCommissions}
       receipt={receipt}
       prefill={prefill}
+      splitOptions={splitOptions}
     />
   );
 }

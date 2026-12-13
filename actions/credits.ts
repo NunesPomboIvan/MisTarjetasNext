@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { validateCreditInput } from "@/lib/credits/validate";
-import { personKey } from "@/lib/credits/split";
+import { personKey, splitCreditInput, type SplitPerson } from "@/lib/credits/split";
+import { splitInstallments } from "@/lib/credits/validate";
+import { addMonthsToKey, getPeriodByKey, getPeriodForDate, parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { resolveTitulares } from "@/lib/titulares/server";
@@ -170,6 +172,65 @@ export async function createCredits(inputs: CreditInput[]): Promise<CreditResult
     if (!r.success) return { success: false, error: `${input.debtor.trim()}: ${r.error}` };
   }
   return { success: true };
+}
+
+/** Un consumo de tarjeta dividido con otras personas (al cargarlo). */
+export interface ExpenseSplitInput {
+  cardId: string;
+  /** Fecha del consumo, "YYYY-MM-DD". */
+  expenseDate: string;
+  /** Compra del día de cierre que entra en el resumen siguiente. */
+  nextPeriod?: boolean | null;
+  description: string;
+  currency: Currency;
+  /** Total del consumo (con el descuento aplicado). */
+  total: number;
+  installments: number;
+  people: SplitPerson[];
+  /** Mi parte se descuenta y no se carga como crédito. */
+  includeMe: boolean;
+}
+
+/**
+ * Créditos de un consumo dividido: el total se reparte en partes iguales y
+ * cada persona queda con un crédito por su parte, en las mismas cuotas que el
+ * consumo. Arranca el mes en que vence la tarjeta (la primera cuota).
+ */
+export async function createExpenseSplitCredits(input: ExpenseSplitInput): Promise<CreditResult> {
+  if (!Array.isArray(input.people) || input.people.length === 0) {
+    return { success: false, error: "Elegí al menos una persona" };
+  }
+  if (!(input.total > 0)) return { success: false, error: "El monto tiene que ser mayor a 0" };
+  const n = Math.trunc(input.installments) || 1;
+  if (n < 1 || n > 72) return { success: false, error: "Cuotas inválidas" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expenseDate)) return { success: false, error: "Fecha inválida" };
+
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+  const { data: card } = await supabase
+    .from("cards")
+    .select("*")
+    .eq("id", input.cardId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!card) return { success: false, error: "Tarjeta no encontrada" };
+
+  // Mes en que vence la primera cuota en la tarjeta.
+  const period = getPeriodForDate(card, parseLocalDate(input.expenseDate));
+  const first = input.nextPeriod ? getPeriodByKey(card, addMonthsToKey(period.key, 1)) : period;
+  const month = formatDate(first.due, "yyyy-MM");
+
+  const base: CreditInput = {
+    debtor: "",
+    description: input.description,
+    amount: n > 1 ? splitInstallments(input.total, n)[0] : input.total,
+    amounts: n > 1 ? splitInstallments(input.total, n) : undefined,
+    currency: input.currency,
+    month,
+    installments: n,
+    kind: "credit",
+  };
+  return createCredits(splitCreditInput(base, input.people, input.includeMe));
 }
 
 export async function updateCredit(id: string, input: CreditInput): Promise<CreditResult> {

@@ -8,6 +8,7 @@ import {
   type ReceiptPrefill,
 } from "@/components/expenses/new-expense-hero";
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
+import type { SplitPeopleOptions } from "@/lib/credits/people";
 import { LoanForm } from "@/components/loans/loan-form";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
 import { TypeSwitch } from "@/components/shared/type-switch";
@@ -34,6 +35,8 @@ interface AddFlowProps {
   mpCommissions?: MpCommissions;
   /** Precarga del consumo (ej. desde un vencimiento previsto del presupuesto). */
   prefill?: ExpensePrefill;
+  /** Personas para dividir un consumo (se les carga un crédito). */
+  splitOptions?: SplitPeopleOptions;
 }
 
 interface FormState {
@@ -65,6 +68,7 @@ export function AddFlow({
   receipt,
   mpCommissions,
   prefill,
+  splitOptions,
 }: AddFlowProps) {
   const [mode, setMode] = React.useState<Mode>(feeMode ? "consumo" : initialMode);
 
@@ -114,6 +118,7 @@ export function AddFlow({
             receipt={receipt}
             prefill={prefill}
             mpCommissions={mpCommissions}
+            splitOptions={splitOptions}
             formId={CONSUMO_FORM_ID}
             onStateChange={setConsumoState}
           />
