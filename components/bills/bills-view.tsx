@@ -411,8 +411,8 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
   const due = dueLabel(item.dueDateKey, today);
   const tag = item.paid
     ? item.paidDate
-      ? `pagado ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
-      : "pagado"
+      ? `Pagado ${formatDate(parseLocalDate(item.paidDate), "dd/MM")}`
+      : "Pagado"
     : due.text;
   const dueDate = parseLocalDate(item.dueDateKey);
 
