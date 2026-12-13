@@ -250,13 +250,21 @@ export function BudgetView({
           </MonthArrow>
         </nav>
         <p className="text-[12px] font-medium text-muted-foreground">Saldo</p>
-        <p
-          className={cn(
-            "mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums",
-            s.investmentTotal < 0 ? "text-destructive" : "text-foreground"
-          )}
-        >
-          {fmtMoney(s.investmentTotal)}
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span
+            className={cn(
+              "font-display text-[30px] font-bold leading-none tracking-tight tabular-nums",
+              s.investmentTotal < 0 ? "text-destructive" : "text-foreground"
+            )}
+          >
+            {fmtMoney(s.investmentTotal)}
+          </span>
+          {/* El mismo saldo en dólares, con el TC del mes. */}
+          {rate ? (
+            <span className="text-[15px] font-semibold tabular-nums text-muted-foreground">
+              {fmtMoney(s.investmentTotal / rate, "USD")}
+            </span>
+          ) : null}
         </p>
 
         {/* Los destinos de inversión (USD Personales), que se tocan para
@@ -287,7 +295,7 @@ export function BudgetView({
         sign="+"
         add={[
           { label: "Ingreso", onClick: () => setEditing({ kind: "add", lineKind: "income" }) },
-          { label: "Crédito (te deben)", onClick: () => setNewCredit("credit") },
+          { label: "Crédito", onClick: () => setNewCredit("credit") },
         ]}
       >
         {incomes.map((r) => (
@@ -307,7 +315,7 @@ export function BudgetView({
         sign="−"
         add={[
           { label: "Gasto", onClick: () => setEditing({ kind: "add", lineKind: "expense" }) },
-          { label: "Deuda (le debés)", onClick: () => setNewCredit("debt") },
+          { label: "Deuda", onClick: () => setNewCredit("debt") },
         ]}
       >
         <AutoRow
