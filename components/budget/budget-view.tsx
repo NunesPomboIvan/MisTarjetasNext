@@ -210,22 +210,22 @@ export function BudgetView({
         })
       : undefined;
 
-  // Destinos de inversión (USD Personales) e Inversiones: lo que queda del
-  // disponible después de los destinos (USD Inmueble y USD Personales), en
-  // dólares; null sin TC. Nada baja de 0: si el saldo no alcanza para los
-  // destinos se muestra lo que alcanza (0 si es negativo), y lo que queda
-  // para Inversiones nunca es negativo.
+  // Destinos de inversión (USD Personales) e Inversiones (lo que queda del
+  // disponible después de todos los destinos), en pesos. Nada baja de 0: si
+  // el total no alcanza para los destinos se muestra lo que alcanza, y lo que
+  // queda para Inversiones nunca es negativo.
   const investRows = s.allocations
     .filter((r) => r.line.is_investment)
     .reduce<{ rows: { row: BudgetRow; amount: number }[]; left: number }>(
       (acc, r) => {
         const ars = Math.min(Math.max(r.ars, 0), acc.left);
-        const amount = r.line.currency === "USD" ? (rate ? ars / rate : 0) : ars;
-        return { rows: [...acc.rows, { row: r, amount }], left: acc.left - ars };
+        return { rows: [...acc.rows, { row: r, amount: ars }], left: acc.left - ars };
       },
       { rows: [], left: Math.max(s.investmentTotal, 0) }
     ).rows;
-  const invest = rate ? Math.max(s.remainder, 0) / rate : null;
+  const invest = Math.max(s.remainder, 0);
+  // Ahorro: la suma de los renglones de arriba, en dólares (null sin TC).
+  const savingsUsd = rate ? (investRows.reduce((sum, r) => sum + r.amount, 0) + invest) / rate : null;
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -249,39 +249,38 @@ export function BudgetView({
             <ChevronRight className="h-5 w-5" />
           </MonthArrow>
         </nav>
-        <p className="text-[12px] font-medium text-muted-foreground">Saldo</p>
-        <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span
-            className={cn(
-              "font-display text-[30px] font-bold leading-none tracking-tight tabular-nums",
-              s.investmentTotal < 0 ? "text-destructive" : "text-foreground"
-            )}
-          >
-            {fmtMoney(s.investmentTotal)}
-          </span>
-          {/* El mismo saldo en dólares, con el TC del mes. */}
-          {rate ? (
-            <span className="text-[15px] font-semibold tabular-nums text-muted-foreground">
-              {fmtMoney(s.investmentTotal / rate, "USD")}
-            </span>
-          ) : null}
+        <p
+          className={cn(
+            "mt-1 font-display text-[30px] font-bold leading-none tracking-tight tabular-nums",
+            s.investmentTotal < 0 ? "text-destructive" : "text-foreground"
+          )}
+        >
+          {fmtMoney(s.investmentTotal)}
         </p>
 
-        {/* Los destinos de inversión (USD Personales), que se tocan para
-            editarlos, e Inversiones: lo que queda en dólares. */}
+        {/* Cómo se reparte, en pesos: los destinos de inversión (USD
+            Personales), que se tocan para editarlos, e Inversiones. Cierra
+            con el Ahorro: todo eso en dólares. */}
         <div className="mt-4 space-y-1.5 border-t border-border pt-3">
           {investRows.map(({ row: r, amount }) => (
             <SavingsLine
               key={r.line.id}
               label={r.line.name}
-              value={fmtMoney(amount, r.line.currency)}
+              value={fmtMoney(amount)}
               onClick={() => editLine(r)}
             />
           ))}
-          <SavingsLine
-            label="Inversiones"
-            value={invest != null ? fmtMoney(invest, "USD") : "—"}
-          />
+          <SavingsLine label="Inversiones" value={fmtMoney(invest)} />
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="text-[14px] font-semibold text-foreground">Ahorro</span>
+          {savingsUsd != null ? (
+            <span className="rounded-lg bg-primary/10 px-2 py-0.5 text-[15px] font-bold tabular-nums text-primary dark:bg-[#0A2540] dark:text-[#5AA8FF]">
+              {fmtMoney(savingsUsd, "USD")}
+            </span>
+          ) : (
+            <span className="text-[12px] text-muted-foreground">Configurá el tipo de cambio</span>
+          )}
         </div>
       </section>
 
