@@ -25,12 +25,14 @@ import {
 } from "@/components/ui/sheet";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { Currency, Investment, InvestmentColor, InvestmentKind } from "@/lib/supabase/database.types";
+import type { Currency, Investment } from "@/lib/supabase/database.types";
 import {
   INVESTMENT_COLORS,
-  INVESTMENT_KINDS,
+  INVESTMENT_ICON_PRESETS,
+  INVESTMENT_ICONS,
   investmentColor,
-  investmentIcon,
+  isHexColor,
+  textColorFor,
   nextInvestmentColor,
 } from "@/lib/investments/style";
 
@@ -56,7 +58,7 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
           name: p.input.name.trim(),
           currency: p.input.currency,
           amount: p.input.amount,
-          kind: p.input.kind,
+          icon: p.input.icon.trim(),
           color: p.input.color ?? nextInvestmentColor(out.map((r) => r.color)),
           sort_order: out.length,
           created_at: now,
@@ -71,7 +73,7 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
               name: p.input.name.trim(),
               currency: p.input.currency,
               amount: p.input.amount,
-              kind: p.input.kind,
+              icon: p.input.icon.trim(),
               color: p.input.color ?? r.color,
               updated_at: now,
             }
@@ -227,7 +229,6 @@ export function InvestmentsView({
             const tall = n >= 2 && (i === 0 || (n === 2 && i === 1));
             const wide = n === 1 || (n > 3 && i === n - 1 && (n - 3) % 2 === 1);
             const color = investmentColor(row.color, i);
-            const Icon = investmentIcon(row.kind);
             const share = ars != null && totalArs > 0 && (rate || row.currency === "ARS")
               ? (ars / totalArs) * 100
               : null;
@@ -248,7 +249,7 @@ export function InvestmentsView({
                     className="flex h-9 w-9 items-center justify-center rounded-full"
                     style={{ background: `${color.fg}26` }}
                   >
-                    <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                    <InvestmentIcon icon={row.icon} className="h-[18px] w-[18px] text-[17px]" />
                   </span>
                   {share != null && (
                     <span className="text-[13px] font-bold tabular-nums">{Math.round(share)}%</span>
@@ -305,7 +306,7 @@ function InvestmentSheet({
 }: {
   editing: Editing;
   rate: number | null;
-  usedColors: (InvestmentColor | null)[];
+  usedColors: (string | null)[];
   onSave: (row: Investment | null, input: InvestmentInput) => void;
   onDelete: (row: Investment) => void;
   onClose: () => void;
@@ -314,9 +315,10 @@ function InvestmentSheet({
   const [name, setName] = useState(row?.name ?? "");
   const [currency, setCurrency] = useState<Currency>(row?.currency ?? "ARS");
   const [amount, setAmount] = useState<number | undefined>(row ? Number(row.amount) : undefined);
-  const [kind, setKind] = useState<InvestmentKind>(row?.kind ?? "other");
+  const [icon, setIcon] = useState<string>(row?.icon ?? "layers");
+  const [moreIcons, setMoreIcons] = useState(false);
   // Nueva: el primer color libre (se puede cambiar).
-  const [color, setColor] = useState<InvestmentColor | null>(
+  const [color, setColor] = useState<string | null>(
     row ? row.color : editing ? nextInvestmentColor(usedColors) : null
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -325,7 +327,7 @@ function InvestmentSheet({
 
   function submit() {
     if (!name.trim()) return toast.error("Poné un nombre");
-    onSave(row, { name, currency, amount: amount ?? 0, kind, color });
+    onSave(row, { name, currency, amount: amount ?? 0, icon, color });
     onClose();
   }
 
@@ -370,49 +372,9 @@ function InvestmentSheet({
               ))}
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Tipo</Label>
-              <div className="grid grid-cols-4 gap-2">
-                {INVESTMENT_KINDS.map((k) => (
-                  <button
-                    key={k.key}
-                    type="button"
-                    aria-pressed={kind === k.key}
-                    className={cn(fieldOption(kind === k.key), "flex flex-col items-center gap-1 px-1 py-2 text-center")}
-                    onClick={() => setKind(k.key)}
-                  >
-                    <k.icon className="h-5 w-5" strokeWidth={1.8} />
-                    <span className="text-[12px]">{k.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <IconPicker value={icon} onChange={setIcon} more={moreIcons} onMore={() => setMoreIcons((m) => !m)} />
 
-            <div className="space-y-1.5">
-              <Label>Color</Label>
-              <div className="flex items-center gap-3">
-                {INVESTMENT_COLORS.map((c) => {
-                  const on = color === c.key;
-                  return (
-                    <button
-                      key={c.key}
-                      type="button"
-                      aria-label={c.label}
-                      aria-pressed={on}
-                      title={c.label}
-                      onClick={() => setColor(c.key)}
-                      className={cn(
-                        "flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90",
-                        on && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-                      )}
-                      style={{ background: c.bg, color: c.fg }}
-                    >
-                      {on && <Check className="h-4 w-4" strokeWidth={2.6} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <ColorPicker value={color} onChange={setColor} />
 
             <div className="space-y-1.5">
               <Label>Importe</Label>
@@ -463,6 +425,135 @@ function InvestmentSheet({
         }}
       />
     </>
+  );
+}
+
+/** Ícono de la lista o, si no está, el emoji tal cual. */
+function InvestmentIcon({ icon, className }: { icon: string; className?: string }) {
+  const Icon = INVESTMENT_ICONS[icon];
+  if (Icon) return <Icon className={className} strokeWidth={1.8} />;
+  return (
+    <span className={cn("flex items-center justify-center leading-none", className)} aria-hidden>
+      {icon}
+    </span>
+  );
+}
+
+function IconPicker({
+  value,
+  onChange,
+  more,
+  onMore,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  more: boolean;
+  onMore: () => void;
+}) {
+  const isEmoji = !(value in INVESTMENT_ICONS);
+  const extra = Object.keys(INVESTMENT_ICONS).filter((k) => !INVESTMENT_ICON_PRESETS.some((p) => p.key === k));
+  const option = (on: boolean) =>
+    cn(fieldOption(on), "flex flex-col items-center justify-center gap-1 px-1 py-2 text-center");
+  return (
+    <div className="space-y-1.5">
+      <Label>Ícono</Label>
+      <div className="grid grid-cols-4 gap-2">
+        {INVESTMENT_ICON_PRESETS.map((p) => (
+          <button key={p.key} type="button" aria-pressed={value === p.key} className={option(value === p.key)} onClick={() => onChange(p.key)}>
+            <InvestmentIcon icon={p.key} className="h-5 w-5" />
+            <span className="text-[12px]">{p.label}</span>
+          </button>
+        ))}
+      </div>
+      {more && (
+        <div className="grid grid-cols-6 gap-2 pt-1">
+          {extra.map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-label={k}
+              aria-pressed={value === k}
+              className={cn(option(value === k), "h-10")}
+              onClick={() => onChange(k)}
+            >
+              <InvestmentIcon icon={k} className="h-5 w-5" />
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-2 pt-1">
+        <button type="button" onClick={onMore} className="text-[12px] font-semibold text-primary">
+          {more ? "Menos íconos" : "Más íconos…"}
+        </button>
+        <span className="ml-auto text-[12px] text-muted-foreground">o un emoji</span>
+        <Input
+          aria-label="Emoji"
+          value={isEmoji ? value : ""}
+          placeholder="🙂"
+          maxLength={8}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            onChange(v ? [...v].slice(0, 4).join("") : "layers");
+          }}
+          className={cn("h-9 w-16 text-center text-[18px]", isEmoji && "border-primary ring-1 ring-primary")}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ColorPicker({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
+  const current = value?.toLowerCase() ?? null;
+  const isCustom = value != null && !INVESTMENT_COLORS.some((c) => c.bg.toLowerCase() === current);
+  return (
+    <div className="space-y-1.5">
+      <Label>Color</Label>
+      <div className="flex flex-wrap items-center gap-3">
+        {INVESTMENT_COLORS.map((c) => {
+          const on = current === c.bg.toLowerCase();
+          return (
+            <button
+              key={c.bg}
+              type="button"
+              aria-label={c.label}
+              aria-pressed={on}
+              title={c.label}
+              onClick={() => onChange(c.bg)}
+              className={cn(
+                "flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90",
+                on && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+              )}
+              style={{ background: c.bg, color: c.fg }}
+            >
+              {on && <Check className="h-4 w-4" strokeWidth={2.6} />}
+            </button>
+          );
+        })}
+        {/* Cualquier otro color: abre el selector del sistema. */}
+        <label
+          title="Otro color"
+          className={cn(
+            "relative flex h-9 w-9 cursor-pointer items-center justify-center overflow-hidden rounded-full transition-transform active:scale-90",
+            isCustom && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+          )}
+          style={{
+            background: isCustom
+              ? value!
+              : "conic-gradient(#f44, #fb3, #4c4, #3bf, #66f, #c4f, #f44)",
+            color: isCustom ? textColorFor(value!) : "#fff",
+          }}
+        >
+          {isCustom ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Plus className="h-4 w-4 drop-shadow" strokeWidth={2.6} />}
+          <input
+            type="color"
+            aria-label="Otro color"
+            value={isHexColor(value) ? value : "#888888"}
+            onChange={(e) => onChange(e.target.value.toUpperCase())}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
+      </div>
+    </div>
   );
 }
 

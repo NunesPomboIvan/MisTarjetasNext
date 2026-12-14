@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import type { Currency, InvestmentColor, InvestmentKind } from "@/lib/supabase/database.types";
-import { isInvestmentColor, isInvestmentKind, nextInvestmentColor } from "@/lib/investments/style";
+import type { Currency } from "@/lib/supabase/database.types";
+import { isHexColor, isInvestmentIcon, nextInvestmentColor } from "@/lib/investments/style";
 
 export type InvestmentResult = { success: true } | { success: false; error: string };
 
@@ -11,9 +11,10 @@ export interface InvestmentInput {
   name: string;
   currency: Currency;
   amount: number;
-  kind: InvestmentKind;
-  /** Sin color, al crear toma el primero libre de la paleta. */
-  color?: InvestmentColor | null;
+  /** Nombre de un ícono de la lista o un emoji. */
+  icon: string;
+  /** Hex (#RRGGBB). Sin color, al crear toma el primero libre de la paleta. */
+  color?: string | null;
 }
 
 async function getUserClient() {
@@ -35,8 +36,8 @@ function validate(input: InvestmentInput): string | null {
   if (input.name.trim().length > 40) return "Nombre: máximo 40 caracteres";
   if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
   if (!Number.isFinite(input.amount) || input.amount < 0) return "Importe inválido";
-  if (!isInvestmentKind(input.kind)) return "Tipo inválido";
-  if (input.color != null && !isInvestmentColor(input.color)) return "Color inválido";
+  if (!isInvestmentIcon(input.icon)) return "Ícono inválido";
+  if (input.color != null && !isHexColor(input.color)) return "Color inválido";
   return null;
 }
 
@@ -59,7 +60,7 @@ export async function createInvestment(input: InvestmentInput): Promise<Investme
     name: input.name.trim(),
     currency: input.currency,
     amount: input.amount,
-    kind: input.kind,
+    icon: input.icon.trim(),
     color,
     sort_order: lastOrder + 1,
   });
@@ -78,7 +79,7 @@ export async function updateInvestment(id: string, input: InvestmentInput): Prom
       name: input.name.trim(),
       currency: input.currency,
       amount: input.amount,
-      kind: input.kind,
+      icon: input.icon.trim(),
       ...(input.color ? { color: input.color } : {}),
       updated_at: new Date().toISOString(),
     })
