@@ -97,6 +97,23 @@ export const DEFAULT_INVESTMENT_ICON = "layers";
 
 export const isHexColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9A-Fa-f]{6}$/.test(v);
 
+/** Nombres de la versión anterior (0032), por si quedaron guardados así. */
+const LEGACY_COLORS: Record<string, string> = {
+  blue: "#2F5BD3",
+  violet: "#6D3FD1",
+  amber: "#F6B445",
+  lilac: "#E6DCFB",
+  green: "#0C7A67",
+};
+
+/** Color guardado → hex (acepta los nombres viejos); null si no es válido. */
+export function normalizeColor(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const c = v.trim();
+  if (/^#[0-9A-Fa-f]{6}$/.test(c)) return c;
+  return LEGACY_COLORS[c.toLowerCase()] ?? null;
+}
+
 /** Un ícono válido: de la lista, o un texto corto (emoji). */
 export const isInvestmentIcon = (v: unknown): v is string =>
   typeof v === "string" && (v in INVESTMENT_ICONS || (v.trim().length > 0 && [...v].length <= 4));
@@ -114,7 +131,7 @@ export function textColorFor(bg: string): string {
 
 /** Colores de la tarjeta; sin color guardado, según la posición. */
 export function investmentColor(color: string | null | undefined, position: number) {
-  const bg = isHexColor(color) ? color : INVESTMENT_COLORS[position % INVESTMENT_COLORS.length].bg;
+  const bg = normalizeColor(color) ?? INVESTMENT_COLORS[position % INVESTMENT_COLORS.length].bg;
   return { bg, fg: textColorFor(bg) };
 }
 
@@ -122,7 +139,7 @@ export function investmentColor(color: string | null | undefined, position: numb
 export function nextInvestmentColor(used: (string | null | undefined)[]): string {
   const count = new Map(INVESTMENT_COLORS.map((c) => [c.bg.toLowerCase(), 0]));
   for (const c of used) {
-    const k = c?.toLowerCase();
+    const k = normalizeColor(c)?.toLowerCase();
     if (k && count.has(k)) count.set(k, count.get(k)! + 1);
   }
   let best = INVESTMENT_COLORS[0].bg;

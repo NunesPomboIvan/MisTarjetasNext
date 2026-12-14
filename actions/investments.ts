@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import type { Currency } from "@/lib/supabase/database.types";
-import { isHexColor, isInvestmentIcon, nextInvestmentColor } from "@/lib/investments/style";
+import { isInvestmentIcon, nextInvestmentColor, normalizeColor } from "@/lib/investments/style";
 
 export type InvestmentResult = { success: true } | { success: false; error: string };
 
@@ -37,7 +37,7 @@ function validate(input: InvestmentInput): string | null {
   if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
   if (!Number.isFinite(input.amount) || input.amount < 0) return "Importe inválido";
   if (!isInvestmentIcon(input.icon)) return "Ícono inválido";
-  if (input.color != null && !isHexColor(input.color)) return "Color inválido";
+  if (input.color != null && !normalizeColor(input.color)) return "Color inválido";
   return null;
 }
 
@@ -53,7 +53,7 @@ export async function createInvestment(input: InvestmentInput): Promise<Investme
     .select("sort_order, color")
     .eq("user_id", userId);
   const lastOrder = Math.max(-1, ...(existing ?? []).map((r) => r.sort_order));
-  const color = input.color ?? nextInvestmentColor((existing ?? []).map((r) => r.color));
+  const color = normalizeColor(input.color) ?? nextInvestmentColor((existing ?? []).map((r) => r.color));
 
   const { error } = await supabase.from("investments").insert({
     user_id: userId,
@@ -80,7 +80,7 @@ export async function updateInvestment(id: string, input: InvestmentInput): Prom
       currency: input.currency,
       amount: input.amount,
       icon: input.icon.trim(),
-      ...(input.color ? { color: input.color } : {}),
+      ...(normalizeColor(input.color) ? { color: normalizeColor(input.color) } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)

@@ -32,6 +32,7 @@ import {
   INVESTMENT_ICONS,
   investmentColor,
   isHexColor,
+  normalizeColor,
   textColorFor,
   nextInvestmentColor,
 } from "@/lib/investments/style";
@@ -319,7 +320,7 @@ function InvestmentSheet({
   const [moreIcons, setMoreIcons] = useState(false);
   // Nueva: el primer color libre (se puede cambiar).
   const [color, setColor] = useState<string | null>(
-    row ? row.color : editing ? nextInvestmentColor(usedColors) : null
+    row ? normalizeColor(row.color) : editing ? nextInvestmentColor(usedColors) : null
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
