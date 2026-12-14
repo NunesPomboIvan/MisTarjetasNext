@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Settings } from "lucide-react";
+import { Settings, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { creditsForTitular } from "@/lib/credits/titular";
@@ -143,13 +143,23 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         activeId={activeTitularId}
         activeName={activeTitular?.name}
         actions={
-          <Link
-            href="/presupuesto/renglones"
-            aria-label="Editar renglones"
-            className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Settings className="h-[18px] w-[18px]" />
-          </Link>
+          <>
+            <Link
+              href="/inversiones"
+              aria-label="Inversiones"
+              title="Inversiones"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <TrendingUp className="h-[18px] w-[18px]" />
+            </Link>
+            <Link
+              href="/presupuesto/renglones"
+              aria-label="Editar renglones"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Settings className="h-[18px] w-[18px]" />
+            </Link>
+          </>
         }
       />
     </StickyPageHeader>
