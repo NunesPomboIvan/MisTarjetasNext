@@ -1,13 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, ChevronRight, Plus, Trash2 } from "lucide-react";
+import {
+  Bitcoin,
+  DollarSign,
+  Landmark,
+  PiggyBank,
+  PieChart,
+  Plus,
+  Trash2,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
 import {
   createInvestment,
   deleteInvestment,
-  reorderInvestments,
   updateInvestment,
   type InvestmentInput,
 } from "@/actions/investments";
@@ -24,7 +33,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { cn, formatCurrency } from "@/lib/utils";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
 import type { Currency, Investment } from "@/lib/supabase/database.types";
 
@@ -79,6 +88,59 @@ function both(amount: number, currency: Currency, rate: number | null) {
 
 type Editing = { row: Investment | null } | null;
 
+/** Colores de las tarjetas, en orden según la posición (se repiten). */
+const TILE_COLORS = [
+  { bg: "#2F5BD3", fg: "#FFFFFF" },
+  { bg: "#6D3FD1", fg: "#FFFFFF" },
+  { bg: "#F6B445", fg: "#3A2604" },
+  { bg: "#E6DCFB", fg: "#2E1766" },
+  { bg: "#0C7A67", fg: "#FFFFFF" },
+];
+
+/** Ícono de línea según el nombre (o la moneda). */
+function iconFor(name: string, currency: Currency) {
+  const n = name.toLowerCase();
+  if (/cripto|bitcoin|btc|usdt|eth/.test(n)) return Bitcoin;
+  if (/fci|fondo/.test(n)) return PieChart;
+  if (/acci|cedear|bono|merval/.test(n)) return TrendingUp;
+  if (/plazo|banco|bank/.test(n)) return Landmark;
+  if (/ahorro|alcanc/.test(n)) return PiggyBank;
+  return currency === "USD" ? DollarSign : Wallet;
+}
+
+/** "15.296.522,03" → ["15.296.522", ",03"] (sin símbolo). */
+function splitAmount(n: number): [string, string] {
+  const s = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+  const i = s.lastIndexOf(",");
+  return [s.slice(0, i), s.slice(i)];
+}
+
+/** Texto en una sola línea: si no entra, achica la fuente (hasta 11 px). */
+function FitText({ children, size, className }: { children: string; size: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let px = size;
+      el.style.fontSize = `${px}px`;
+      while (el.scrollWidth > el.clientWidth && px > 11) {
+        px -= 0.5;
+        el.style.fontSize = `${px}px`;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [children, size]);
+  return (
+    <span ref={ref} className={cn("block overflow-hidden whitespace-nowrap", className)} style={{ fontSize: size }}>
+      {children}
+    </span>
+  );
+}
+
 export function InvestmentsView({
   investments: serverRows,
   rate,
@@ -93,7 +155,6 @@ export function InvestmentsView({
   );
   const [rows, mutate] = useOptimisticPatches<Investment[], Patch>(server, applyPatches);
   const [editing, setEditing] = useState<Editing>(null);
-  const pending = rows.some((r) => isTemp(r.id));
 
   const values = rows.map((r) => both(Number(r.amount), r.currency, rate));
   // Sin TC, los totales sólo suman lo que está en cada moneda.
@@ -104,6 +165,14 @@ export function InvestmentsView({
     ? values.reduce((s, v) => s + (v.usd ?? 0), 0)
     : rows.filter((r) => r.currency === "USD").reduce((s, r) => s + Number(r.amount), 0);
 
+  // % en dólares: lo que está en US$ (pasado a pesos con el TC) sobre el total.
+  const usdArs = rows.reduce((s, r, i) => s + (r.currency === "USD" ? (values[i].ars ?? 0) : 0), 0);
+  const usdShare = rate && totalArs > 0 ? (usdArs / totalArs) * 100 : null;
+  // De mayor a menor (en pesos; sin TC, los dólares van por su importe).
+  const sorted = rows
+    .map((row, i) => ({ row, ars: values[i].ars }))
+    .sort((a, b) => (b.ars ?? Number(b.row.amount)) - (a.ars ?? Number(a.row.amount)));
+
   function save(row: Investment | null, input: InvestmentInput) {
     if (row) mutate({ type: "update", id: row.id, input }, () => updateInvestment(row.id, input));
     else
@@ -112,13 +181,6 @@ export function InvestmentsView({
       );
   }
 
-  function move(index: number, delta: -1 | 1) {
-    const ids = rows.map((r) => r.id);
-    const target = index + delta;
-    if (target < 0 || target >= ids.length) return;
-    [ids[index], ids[target]] = [ids[target], ids[index]];
-    mutate({ type: "reorder", ids }, () => reorderInvestments(ids));
-  }
 
   function edit(row: Investment) {
     if (isTemp(row.id)) {
@@ -130,89 +192,101 @@ export function InvestmentsView({
 
   return (
     <>
-      {/* Total en las dos monedas */}
-      <section className="rounded-[24px] border border-border bg-card p-5">
-        <p className="text-[12px] font-medium text-muted-foreground">
-          {rate ? "Total invertido" : "Total en pesos"}
-        </p>
-        <p className="font-display text-[30px] font-bold leading-tight tracking-tight tabular-nums text-foreground">
-          {formatCurrency(totalArs, "ARS")}
-        </p>
-        <p className="mt-0.5 text-[16px] font-semibold tabular-nums text-muted-foreground">
-          {rate ? "≈ " : "Total en dólares: "}
-          {formatCurrency(totalUsd, "USD")}
-        </p>
-        <Link
-          href="/settings/tipo-cambio"
-          className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-primary"
-        >
-          {rate ? `Tipo de cambio: ${formatCurrency(rate, "ARS")}` : "Configurá el tipo de cambio para ver todo junto"}
-          <ChevronRight className="h-3.5 w-3.5" />
-        </Link>
+      {/* Totales: pesos y dólares, cuánto hay en cada moneda y el dólar. */}
+      <section className="rounded-[24px] border border-border/60 bg-card p-4">
+        <TotalRow
+          badge="$"
+          badgeColor="#2F5BD3"
+          amount={totalArs}
+          className="text-foreground"
+          centsClassName="text-muted-foreground"
+        />
+        <div className="my-3 h-px bg-border/70" />
+        <TotalRow
+          badge="US$"
+          badgeColor="#0C7A67"
+          amount={totalUsd}
+          className="text-[#0B6E5C] dark:text-[#3FC9AE]"
+          centsClassName="text-[#0B6E5C]/60 dark:text-[#3FC9AE]/60"
+        />
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <Block label="US$" value={usdShare != null ? `${Math.round(usdShare)}%` : "—"} bg="#DDF4EF" fg="#0B6E5C" />
+          <Block
+            label="$"
+            value={usdShare != null ? `${100 - Math.round(usdShare)}%` : "—"}
+            bg="#E3EAFC"
+            fg="#1F45B0"
+          />
+          <Link href="/settings/tipo-cambio" className="block transition-transform active:scale-95">
+            <Block
+              label="Dólar ›"
+              value={rate ? fmtRate(rate) : "Configurar"}
+              bg="#FDEFD6"
+              fg="#6A4200"
+            />
+          </Link>
+        </div>
       </section>
 
       <section className="space-y-2">
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           Mis inversiones
         </h2>
-        <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
-          {rows.map((row, i) => {
-            const v = values[i];
-            const other = row.currency === "ARS" ? v.usd : v.ars;
-            const share = rate && totalArs > 0 && v.ars != null ? (v.ars / totalArs) * 100 : null;
+        <div className="grid auto-rows-[112px] grid-cols-2 gap-[10px]">
+          {sorted.map(({ row, ars }, i) => {
+            const n = sorted.length;
+            // La más grande, alta a la izquierda (con 1 sola, todo el ancho;
+            // con 2, las dos altas). Si sobra una al final, todo el ancho.
+            const tall = n >= 2 && (i === 0 || (n === 2 && i === 1));
+            const wide = n === 1 || (n > 3 && i === n - 1 && (n - 3) % 2 === 1);
+            const color = TILE_COLORS[i % TILE_COLORS.length];
+            const Icon = iconFor(row.name, row.currency);
+            const share = ars != null && totalArs > 0 && (rate || row.currency === "ARS")
+              ? (ars / totalArs) * 100
+              : null;
             return (
-              <div key={row.id} className="flex items-center gap-1 pl-4 pr-2">
-                <button
-                  type="button"
-                  onClick={() => edit(row)}
-                  className="flex min-w-0 flex-1 items-center gap-2 py-3 text-left"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium text-foreground">
-                      {row.name}
-                    </span>
-                    <span className="block truncate text-[12px] text-muted-foreground">
-                      {[
-                        share != null ? `${Math.round(share)}%` : null,
-                        `Actualizado ${formatDate(new Date(row.updated_at), "d MMM")}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => edit(row)}
+                className={cn(
+                  "flex min-w-0 flex-col justify-between rounded-[24px] p-3.5 text-left transition-transform active:scale-[0.97]",
+                  tall && "row-span-2",
+                  wide && "col-span-2"
+                )}
+                style={{ background: color.bg, color: color.fg }}
+              >
+                <span className="flex items-start justify-between gap-2">
+                  <span
+                    className="flex h-9 w-9 items-center justify-center rounded-full"
+                    style={{ background: `${color.fg}26` }}
+                  >
+                    <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} />
                   </span>
-                  <span className="flex-shrink-0 text-right">
-                    <span className="block text-[14px] font-semibold tabular-nums text-foreground">
-                      {formatCurrency(Number(row.amount), row.currency)}
-                    </span>
-                    {other != null && (
-                      <span className="block text-[12px] tabular-nums text-muted-foreground">
-                        ≈ {formatCurrency(other, row.currency === "ARS" ? "USD" : "ARS")}
-                      </span>
-                    )}
+                  {share != null && (
+                    <span className="text-[13px] font-bold tabular-nums">{Math.round(share)}%</span>
+                  )}
+                </span>
+                <span className="block min-w-0">
+                  <span className="block truncate text-[13.5px] font-medium" style={{ color: `${color.fg}BF` }}>
+                    {row.name}
                   </span>
-                </button>
-                <IconBtn label="Subir" disabled={pending || i === 0} onClick={() => move(i, -1)}>
-                  <ArrowUp />
-                </IconBtn>
-                <IconBtn
-                  label="Bajar"
-                  disabled={pending || i === rows.length - 1}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown />
-                </IconBtn>
-              </div>
+                  <FitText size={tall ? 17 : 16} className="font-bold tabular-nums">
+                    {formatCurrency(Number(row.amount), row.currency)}
+                  </FitText>
+                </span>
+              </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setEditing({ row: null })}
-            className="flex w-full items-center gap-2 px-4 py-3 text-[14px] font-medium text-primary transition-colors hover:bg-muted/50"
-          >
-            <Plus className="h-4 w-4" />
-            Agregar inversión
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => setEditing({ row: null })}
+          className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[18px] border-2 border-dashed border-[#2F5BD3]/35 text-[14px] font-semibold text-[#2F5BD3] transition-colors hover:bg-[#2F5BD3]/5 dark:text-[#7DA0FF]"
+        >
+          <Plus className="h-4 w-4" strokeWidth={2.4} />
+          Agregar inversión
+        </button>
         {rows.length === 0 && (
           <p className="px-1 text-[12px] text-muted-foreground">
             Agregá un renglón por cada inversión (plazo fijo, FCI, dólares, cripto…) y actualizá su
@@ -353,26 +427,53 @@ function InvestmentSheet({
   );
 }
 
-function IconBtn({
-  label,
-  disabled,
-  onClick,
-  children,
+const fmtRate = (n: number) =>
+  new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(n);
+
+/** Fila de total: círculo con la moneda y el monto sin símbolo (centavos más chicos). */
+function TotalRow({
+  badge,
+  badgeColor,
+  amount,
+  className,
+  centsClassName,
 }: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
+  badge: string;
+  badgeColor: string;
+  amount: number;
+  className: string;
+  centsClassName: string;
 }) {
+  const [int, cents] = splitAmount(amount);
   return (
-    <button
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-30 [&>svg]:h-4 [&>svg]:w-4"
-    >
-      {children}
-    </button>
+    <div className="flex items-center gap-3">
+      <span
+        className={cn(
+          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-bold text-white",
+          badge.length > 1 ? "text-[11px]" : "text-[16px]"
+        )}
+        style={{ background: badgeColor }}
+      >
+        {badge}
+      </span>
+      <p className={cn("min-w-0 font-display font-bold leading-none tracking-tight tabular-nums", className)}>
+        <span className="text-[26px]">{int}</span>
+        <span className={cn("text-[18px]", centsClassName)}>{cents}</span>
+      </p>
+    </div>
+  );
+}
+
+function Block({ label, value, bg, fg }: { label: string; value: string; bg: string; fg: string }) {
+  return (
+    <div className="rounded-[12px] px-2 py-2.5 text-center" style={{ background: bg, color: fg }}>
+      <p className="text-[11px] font-medium">{label}</p>
+      <p className="truncate text-[15px] font-bold tabular-nums">{value}</p>
+    </div>
   );
 }
