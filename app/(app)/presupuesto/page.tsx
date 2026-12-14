@@ -123,7 +123,14 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Para sumar las subcategorías al renglón de su madre.
     supabase.from("categories").select("*").or(`user_id.eq.${userId},user_id.is.null`),
     // Dinero disponible (migración 0029): sin la tabla no se muestra la sección.
-    supabase.from("budget_funds").select("*").eq("user_id", userId).order("sort_order"),
+    // Los archivados (de antes de la 0031) no cuentan: el total sale sólo de
+    // los lugares que existen.
+    supabase
+      .from("budget_funds")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("archived", false)
+      .order("sort_order"),
     supabase.from("budget_fund_balances").select("fund_id, month, amount").eq("user_id", userId),
   ]);
 

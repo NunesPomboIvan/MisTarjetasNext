@@ -110,17 +110,21 @@ export async function updateFund(id: string, input: FundInput): Promise<FundResu
 }
 
 /**
- * Se archiva (no se borra): sus saldos de meses anteriores siguen contando
- * para lo que pasó de un mes al otro.
+ * Elimina el lugar y todos sus saldos: su plata deja de sumar en cualquier
+ * mes. (Antes se archivaba y los saldos seguían contando aunque el banco ya
+ * no se viera.)
  */
-export async function archiveFund(id: string): Promise<FundResult> {
+export async function deleteFund(id: string): Promise<FundResult> {
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
-  const { error } = await supabase
-    .from("budget_funds")
-    .update({ archived: true })
-    .eq("id", id)
+  // La FK ya borra en cascada; explícito igual: nada queda apuntando al lugar.
+  const { error: balancesError } = await supabase
+    .from("budget_fund_balances")
+    .delete()
+    .eq("fund_id", id)
     .eq("user_id", userId);
+  if (balancesError) return done(balancesError);
+  const { error } = await supabase.from("budget_funds").delete().eq("id", id).eq("user_id", userId);
   return done(error);
 }
 

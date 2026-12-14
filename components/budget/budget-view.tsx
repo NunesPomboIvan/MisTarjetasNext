@@ -208,19 +208,24 @@ export function BudgetView({
   }
   // Dinero disponible al empezar el mes: los saldos cargados, o lo que sobró
   // del anterior (después de gastos y destinos).
+  // Eliminados recién (antes de que vuelva el servidor): salen del total ya.
+  const [removedFunds, setRemovedFunds] = useState<Set<string>>(() => new Set());
+  const liveFunds = (funds ?? []).filter((f) => !removedFunds.has(f.id));
   const opening = openingBalance({
     month,
-    funds: funds ?? [],
+    funds: liveFunds,
     balances: fundBalances,
     rateOf,
     remainderOf: (m, o) => summaryOf(m, o).remainder,
   });
   const s = summaryOf(month, opening.amount);
-  const activeFunds = (funds ?? []).filter((f) => !f.archived);
+  const activeFunds = liveFunds.filter((f) => !f.archived);
   const monthFundBalances = Object.fromEntries(
     fundBalances.filter((b) => b.month === month).map((b) => [b.fund_id, b.amount] as const)
   );
   const [fundsOpen, setFundsOpen] = useState(false);
+  // Dinero disponible desplegado: arranca cerrado cada vez que se abre la app.
+  const [fundsExpanded, setFundsExpanded] = useState(false);
   // Un lugar por dentro: sus saldos mes a mes.
   const [fundDetail, setFundDetail] = useState<BudgetFund | null>(null);
   const prevMonthLabel = monthLabelOf(shiftMonthKey(month, -1));
@@ -234,6 +239,19 @@ export function BudgetView({
     fundBalances
       .filter((b) => b.fund_id === f.id && b.month <= month)
       .sort((a, b) => b.month.localeCompare(a.month))[0];
+  // Cada lugar con su monto (el del mes o el último cargado), de mayor a menor.
+  const fundRows = activeFunds
+    .map((f) => {
+      const current = monthFundBalances[f.id];
+      const last = current == null ? lastBalanceOf(f) : undefined;
+      const amount = current ?? last?.amount;
+      const ars = amount == null ? 0 : f.currency === "USD" ? amount * (rateOf(month) ?? 0) : amount;
+      return { f, current, last, amount, ars };
+    })
+    .sort((a, b) => b.ars - a.ars);
+  const latestFundBalances = Object.fromEntries(
+    fundRows.filter((r) => r.amount != null).map((r) => [r.f.id, r.amount!] as const)
+  );
 
   // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
   // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
@@ -353,11 +371,12 @@ export function BudgetView({
           efectivo). Se suma al disponible. Cada lugar se toca para ver sus
           saldos mes a mes. Sin la migración 0029, no está. */}
       {funds != null && (
-        <BudgetSection
-          title="Dinero disponible"
+        <FundsGroup
           total={opening.amount}
-          sign="+"
-          add={[{ label: "Cargar saldos", onClick: () => setFundsOpen(true) }]}
+          empty={activeFunds.length === 0 && opening.source === "none"}
+          expanded={fundsExpanded}
+          onToggle={() => setFundsExpanded((o) => !o)}
+          onEnter={() => setFundsOpen(true)}
         >
           {opening.source === "carry" && (
             <>
@@ -377,27 +396,23 @@ export function BudgetView({
               />
             </>
           )}
-          {activeFunds.map((f) => {
-            const current = monthFundBalances[f.id];
-            const last = current == null ? lastBalanceOf(f) : undefined;
-            return (
-              <FundIconRow
-                key={f.id}
-                icon={FUND_ICON[f.kind]}
-                color={FUND_COLOR[f.kind]}
-                label={f.name}
-                subtitle={
-                  current != null
-                    ? fundSubtitle(f)
-                    : last
-                      ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
-                      : "Sin saldo cargado"
-                }
-                amount={current != null ? fmtMoney(current, f.currency) : undefined}
-                onClick={() => setFundDetail(f)}
-              />
-            );
-          })}
+          {fundRows.map(({ f, current, last, amount }) => (
+            <FundIconRow
+              key={f.id}
+              icon={FUND_ICON[f.kind]}
+              color={FUND_COLOR[f.kind]}
+              label={f.name}
+              subtitle={
+                current != null
+                  ? fundSubtitle(f)
+                  : last
+                    ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
+                    : "Sin saldo cargado"
+              }
+              amount={amount != null ? fmtMoney(amount, f.currency) : undefined}
+              onClick={() => setFundDetail(f)}
+            />
+          ))}
           {opening.source === "real" && opening.carried != null && opening.carried !== opening.amount && (
             <FundIconRow
               icon={Undo2}
@@ -422,7 +437,7 @@ export function BudgetView({
               {monthLabelOf(shiftMonthKey(month, 1))}
             </p>
           )}
-        </BudgetSection>
+        </FundsGroup>
       )}
 
       <BudgetSection
@@ -529,6 +544,8 @@ export function BudgetView({
         monthLabel={monthLabel}
         funds={activeFunds}
         balances={monthFundBalances}
+        latest={latestFundBalances}
+        onRemoved={(id) => setRemovedFunds((r) => new Set(r).add(id))}
         onClose={() => setFundsOpen(false)}
       />
 
@@ -714,6 +731,81 @@ function SavingsLine({
     </button>
   ) : (
     <div className={cn(cls, "py-0.5")}>{content}</div>
+  );
+}
+
+/**
+ * Dinero disponible agrupado: una fila con el total y un chevron; al tocarla
+ * se despliegan los lugares (de mayor a menor). La flecha de la derecha entra
+ * a la sección (saldos de cada lugar, altas y bajas). Sin lugares: el total
+ * en $0, sin desplegable (tocarla entra a agregar uno).
+ */
+function FundsGroup({
+  total,
+  empty,
+  expanded,
+  onToggle,
+  onEnter,
+  children,
+}: {
+  total: number;
+  empty: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onEnter: () => void;
+  children: React.ReactNode;
+}) {
+  const open = expanded && !empty;
+  return (
+    <section className="overflow-hidden rounded-[20px] border border-border bg-card">
+      <div className="flex items-stretch">
+        <button
+          type="button"
+          onClick={empty ? onEnter : onToggle}
+          aria-expanded={empty ? undefined : open}
+          className="flex min-w-0 flex-1 items-center gap-2 py-3.5 pl-4 pr-2 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
+        >
+          <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground">
+            Dinero disponible
+          </span>
+          <span className="flex-shrink-0 text-[15px] font-semibold tabular-nums text-foreground">
+            {fmtMoney(total)}
+          </span>
+          {!empty && (
+            <ChevronDown
+              className={cn(
+                "h-4 w-4 flex-shrink-0 text-muted-foreground transition-transform duration-300",
+                open && "rotate-180"
+              )}
+            />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={onEnter}
+          aria-label="Entrar a Dinero disponible"
+          className="flex w-11 flex-shrink-0 items-center justify-center border-l border-border text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground active:bg-muted/80"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+      <div
+        className={cn(
+          "grid transition-[grid-template-rows] duration-300 ease-out",
+          open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+        )}
+      >
+        <div
+          inert={!open}
+          className={cn(
+            "min-h-0 overflow-hidden border-border [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border",
+            open && "border-t"
+          )}
+        >
+          {children}
+        </div>
+      </div>
+    </section>
   );
 }
 

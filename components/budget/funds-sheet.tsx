@@ -4,7 +4,17 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Banknote, Building2, Loader2, Plus, Smartphone, Trash2 } from "lucide-react";
-import { archiveFund, createFund, setFundBalances, setFundInBudget } from "@/actions/funds";
+import { createFund, deleteFund, setFundBalances, setFundInBudget } from "@/actions/funds";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -177,6 +187,8 @@ export function FundsSheet({
   monthLabel,
   funds,
   balances,
+  latest,
+  onRemoved,
   onClose,
 }: {
   open: boolean;
@@ -186,6 +198,10 @@ export function FundsSheet({
   funds: BudgetFund[];
   /** Saldos cargados en este mes: fund_id → monto. */
   balances: Record<string, number>;
+  /** Último saldo cargado de cada lugar hasta este mes: para el aviso al eliminar. */
+  latest: Record<string, number>;
+  /** Al eliminar un lugar: se saca de la lista y del total en el momento. */
+  onRemoved: (id: string) => void;
   onClose: () => void;
 }) {
   return (
@@ -209,6 +225,8 @@ export function FundsSheet({
             monthLabel={monthLabel}
             funds={funds}
             balances={balances}
+            latest={latest}
+            onRemoved={onRemoved}
             onClose={onClose}
           />
         )}
@@ -222,12 +240,16 @@ function FundsForm({
   monthLabel,
   funds,
   balances,
+  latest,
+  onRemoved,
   onClose,
 }: {
   month: string;
   monthLabel: string;
   funds: BudgetFund[];
   balances: Record<string, number>;
+  latest: Record<string, number>;
+  onRemoved: (id: string) => void;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -239,6 +261,8 @@ function FundsForm({
   const [currency, setCurrency] = useState<Currency>("ARS");
   const [inBudget, setInBudget] = useState(true);
   const hadBalances = Object.keys(balances).length > 0;
+  // Lugar a eliminar que tiene plata: se confirma antes.
+  const [confirming, setConfirming] = useState<BudgetFund | null>(null);
 
   function run(action: () => Promise<{ success: boolean; error?: string }>, after?: () => void) {
     startTransition(async () => {
@@ -267,10 +291,30 @@ function FundsForm({
     );
   }
 
+  /** Saldo del lugar: el de este mes (aunque no esté guardado) o el último cargado. */
+  const balanceOf = (f: BudgetFund) => amounts[f.id] ?? latest[f.id] ?? 0;
+
   function remove(f: BudgetFund) {
+    if (balanceOf(f) !== 0) {
+      setConfirming(f);
+      return;
+    }
+    doRemove(f);
+  }
+
+  function doRemove(f: BudgetFund) {
     run(
-      () => archiveFund(f.id),
-      () => toast.success(`Se quitó ${f.name}`)
+      () => deleteFund(f.id),
+      () => {
+        setConfirming(null);
+        setAmounts((a) => {
+          const next = { ...a };
+          delete next[f.id];
+          return next;
+        });
+        onRemoved(f.id);
+        toast.success(`Se eliminó ${f.name}`);
+      }
     );
   }
 
@@ -305,7 +349,7 @@ function FundsForm({
                   </Label>
                   <button
                     type="button"
-                    aria-label={`Quitar ${f.name}`}
+                    aria-label={`Eliminar ${f.name}`}
                     disabled={pending}
                     onClick={() => remove(f)}
                     className="flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-destructive disabled:opacity-40"
@@ -394,6 +438,32 @@ function FundsForm({
           Usar lo que sobró del mes anterior
         </Button>
       )}
+
+      <AlertDialog open={confirming != null} onOpenChange={(o) => !o && !pending && setConfirming(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar {confirming?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Este banco tiene{" "}
+              {confirming && formatCurrency(balanceOf(confirming), confirming.currency)} disponibles. Si
+              lo eliminás, ese dinero se descuenta de tu saldo.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                if (confirming) doRemove(confirming);
+              }}
+              disabled={pending}
+              className="bg-destructive text-white hover:bg-destructive/90"
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Eliminar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
