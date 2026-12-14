@@ -3,17 +3,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import {
-  Bitcoin,
-  DollarSign,
-  Landmark,
-  PiggyBank,
-  PieChart,
-  Plus,
-  Trash2,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
+import { Check, Plus, Trash2 } from "lucide-react";
 import {
   createInvestment,
   deleteInvestment,
@@ -35,7 +25,14 @@ import {
 } from "@/components/ui/sheet";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { Currency, Investment } from "@/lib/supabase/database.types";
+import type { Currency, Investment, InvestmentColor, InvestmentKind } from "@/lib/supabase/database.types";
+import {
+  INVESTMENT_COLORS,
+  INVESTMENT_KINDS,
+  investmentColor,
+  investmentIcon,
+  nextInvestmentColor,
+} from "@/lib/investments/style";
 
 type Patch =
   | { type: "create"; tempId: string; input: InvestmentInput }
@@ -59,6 +56,8 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
           name: p.input.name.trim(),
           currency: p.input.currency,
           amount: p.input.amount,
+          kind: p.input.kind,
+          color: p.input.color ?? nextInvestmentColor(out.map((r) => r.color)),
           sort_order: out.length,
           created_at: now,
           updated_at: now,
@@ -67,7 +66,15 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
     } else if (p.type === "update") {
       out = out.map((r) =>
         r.id === p.id
-          ? { ...r, name: p.input.name.trim(), currency: p.input.currency, amount: p.input.amount, updated_at: now }
+          ? {
+              ...r,
+              name: p.input.name.trim(),
+              currency: p.input.currency,
+              amount: p.input.amount,
+              kind: p.input.kind,
+              color: p.input.color ?? r.color,
+              updated_at: now,
+            }
           : r
       );
     } else if (p.type === "delete") {
@@ -87,26 +94,6 @@ function both(amount: number, currency: Currency, rate: number | null) {
 }
 
 type Editing = { row: Investment | null } | null;
-
-/** Colores de las tarjetas, en orden según la posición (se repiten). */
-const TILE_COLORS = [
-  { bg: "#2F5BD3", fg: "#FFFFFF" },
-  { bg: "#6D3FD1", fg: "#FFFFFF" },
-  { bg: "#F6B445", fg: "#3A2604" },
-  { bg: "#E6DCFB", fg: "#2E1766" },
-  { bg: "#0C7A67", fg: "#FFFFFF" },
-];
-
-/** Ícono de línea según el nombre (o la moneda). */
-function iconFor(name: string, currency: Currency) {
-  const n = name.toLowerCase();
-  if (/cripto|bitcoin|btc|usdt|eth/.test(n)) return Bitcoin;
-  if (/fci|fondo/.test(n)) return PieChart;
-  if (/acci|cedear|bono|merval/.test(n)) return TrendingUp;
-  if (/plazo|banco|bank/.test(n)) return Landmark;
-  if (/ahorro|alcanc/.test(n)) return PiggyBank;
-  return currency === "USD" ? DollarSign : Wallet;
-}
 
 /** "15.296.522,03" → ["15.296.522", ",03"] (sin símbolo). */
 function splitAmount(n: number): [string, string] {
@@ -239,8 +226,8 @@ export function InvestmentsView({
             // con 2, las dos altas). Si sobra una al final, todo el ancho.
             const tall = n >= 2 && (i === 0 || (n === 2 && i === 1));
             const wide = n === 1 || (n > 3 && i === n - 1 && (n - 3) % 2 === 1);
-            const color = TILE_COLORS[i % TILE_COLORS.length];
-            const Icon = iconFor(row.name, row.currency);
+            const color = investmentColor(row.color, i);
+            const Icon = investmentIcon(row.kind);
             const share = ars != null && totalArs > 0 && (rate || row.currency === "ARS")
               ? (ars / totalArs) * 100
               : null;
@@ -299,6 +286,7 @@ export function InvestmentsView({
         key={editing ? (editing.row?.id ?? "new") : "none"}
         editing={editing}
         rate={rate}
+        usedColors={rows.map((r) => r.color)}
         onSave={save}
         onDelete={(row) => mutate({ type: "delete", id: row.id }, () => deleteInvestment(row.id))}
         onClose={() => setEditing(null)}
@@ -310,12 +298,14 @@ export function InvestmentsView({
 function InvestmentSheet({
   editing,
   rate,
+  usedColors,
   onSave,
   onDelete,
   onClose,
 }: {
   editing: Editing;
   rate: number | null;
+  usedColors: (InvestmentColor | null)[];
   onSave: (row: Investment | null, input: InvestmentInput) => void;
   onDelete: (row: Investment) => void;
   onClose: () => void;
@@ -324,13 +314,18 @@ function InvestmentSheet({
   const [name, setName] = useState(row?.name ?? "");
   const [currency, setCurrency] = useState<Currency>(row?.currency ?? "ARS");
   const [amount, setAmount] = useState<number | undefined>(row ? Number(row.amount) : undefined);
+  const [kind, setKind] = useState<InvestmentKind>(row?.kind ?? "other");
+  // Nueva: el primer color libre (se puede cambiar).
+  const [color, setColor] = useState<InvestmentColor | null>(
+    row ? row.color : editing ? nextInvestmentColor(usedColors) : null
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const other = amount != null && rate ? both(amount, currency, rate) : null;
 
   function submit() {
     if (!name.trim()) return toast.error("Poné un nombre");
-    onSave(row, { name, currency, amount: amount ?? 0 });
+    onSave(row, { name, currency, amount: amount ?? 0, kind, color });
     onClose();
   }
 
@@ -373,6 +368,50 @@ function InvestmentSheet({
                   {c === "ARS" ? "Pesos" : "Dólares"}
                 </button>
               ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Tipo</Label>
+              <div className="grid grid-cols-4 gap-2">
+                {INVESTMENT_KINDS.map((k) => (
+                  <button
+                    key={k.key}
+                    type="button"
+                    aria-pressed={kind === k.key}
+                    className={cn(fieldOption(kind === k.key), "flex flex-col items-center gap-1 px-1 py-2 text-center")}
+                    onClick={() => setKind(k.key)}
+                  >
+                    <k.icon className="h-5 w-5" strokeWidth={1.8} />
+                    <span className="text-[12px]">{k.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Color</Label>
+              <div className="flex items-center gap-3">
+                {INVESTMENT_COLORS.map((c) => {
+                  const on = color === c.key;
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      aria-label={c.label}
+                      aria-pressed={on}
+                      title={c.label}
+                      onClick={() => setColor(c.key)}
+                      className={cn(
+                        "flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90",
+                        on && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                      )}
+                      style={{ background: c.bg, color: c.fg }}
+                    >
+                      {on && <Check className="h-4 w-4" strokeWidth={2.6} />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-1.5">

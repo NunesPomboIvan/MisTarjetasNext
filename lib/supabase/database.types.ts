@@ -510,6 +510,8 @@ export interface Database {
           currency: Currency;
           amount: number;
           sort_order: number;
+          color: InvestmentColor | null;
+          kind: InvestmentKind;
           created_at: string;
           updated_at: string;
         };
@@ -520,6 +522,8 @@ export interface Database {
           currency?: Currency;
           amount?: number;
           sort_order?: number;
+          color?: InvestmentColor | null;
+          kind?: InvestmentKind;
           created_at?: string;
           updated_at?: string;
         };
@@ -528,6 +532,8 @@ export interface Database {
           currency?: Currency;
           amount?: number;
           sort_order?: number;
+          color?: InvestmentColor | null;
+          kind?: InvestmentKind;
           updated_at?: string;
         };
         Relationships: [];
@@ -848,6 +854,8 @@ export type BudgetLine = Tables<"budget_lines">;
 export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
 export type CreditPayment = Tables<"credit_payments">;
+export type InvestmentColor = "blue" | "violet" | "amber" | "lilac" | "green";
+export type InvestmentKind = "bank" | "broker" | "cash" | "other";
 export type Investment = Tables<"investments">;
 export type BudgetFund = Tables<"budget_funds">;
 export type BudgetFundBalance = Tables<"budget_fund_balances">;

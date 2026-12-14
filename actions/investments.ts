@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import type { Currency } from "@/lib/supabase/database.types";
+import type { Currency, InvestmentColor, InvestmentKind } from "@/lib/supabase/database.types";
+import { isInvestmentColor, isInvestmentKind, nextInvestmentColor } from "@/lib/investments/style";
 
 export type InvestmentResult = { success: true } | { success: false; error: string };
 
@@ -10,6 +11,9 @@ export interface InvestmentInput {
   name: string;
   currency: Currency;
   amount: number;
+  kind: InvestmentKind;
+  /** Sin color, al crear toma el primero libre de la paleta. */
+  color?: InvestmentColor | null;
 }
 
 async function getUserClient() {
@@ -31,6 +35,8 @@ function validate(input: InvestmentInput): string | null {
   if (input.name.trim().length > 40) return "Nombre: máximo 40 caracteres";
   if (!["ARS", "USD"].includes(input.currency)) return "Moneda inválida";
   if (!Number.isFinite(input.amount) || input.amount < 0) return "Importe inválido";
+  if (!isInvestmentKind(input.kind)) return "Tipo inválido";
+  if (input.color != null && !isInvestmentColor(input.color)) return "Color inválido";
   return null;
 }
 
@@ -40,21 +46,22 @@ export async function createInvestment(input: InvestmentInput): Promise<Investme
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
-  // Va al final de la lista.
-  const { data: last } = await supabase
+  // Va al final de la lista; sin color elegido, el primero libre.
+  const { data: existing } = await supabase
     .from("investments")
-    .select("sort_order")
-    .eq("user_id", userId)
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .select("sort_order, color")
+    .eq("user_id", userId);
+  const lastOrder = Math.max(-1, ...(existing ?? []).map((r) => r.sort_order));
+  const color = input.color ?? nextInvestmentColor((existing ?? []).map((r) => r.color));
 
   const { error } = await supabase.from("investments").insert({
     user_id: userId,
     name: input.name.trim(),
     currency: input.currency,
     amount: input.amount,
-    sort_order: (last?.sort_order ?? -1) + 1,
+    kind: input.kind,
+    color,
+    sort_order: lastOrder + 1,
   });
   return done(error);
 }
@@ -71,6 +78,8 @@ export async function updateInvestment(id: string, input: InvestmentInput): Prom
       name: input.name.trim(),
       currency: input.currency,
       amount: input.amount,
+      kind: input.kind,
+      ...(input.color ? { color: input.color } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
