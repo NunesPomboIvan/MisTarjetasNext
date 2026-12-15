@@ -9,11 +9,12 @@
  *   cargado o, si no hay, cómo cerró el mes anterior) + ingresos − pagos −
  *   aportes ± ajustes del mes.
  * - Un ajuste deja el saldo calculado igual al real de hoy.
- * - Progreso de un renglón = suma de sus movimientos del mes.
+ * - Lo gastado (o cobrado) de un renglón = suma de sus movimientos del mes.
  *
- * Registrar un pago o un cobro NO cambia el Disponible del presupuesto,
- * que sigue siendo planificado: sólo mueve el saldo de cada lugar y el
- * progreso del renglón (ver computeBudget, `paidByLine`).
+ * Un gasto desde un lugar baja el saldo del lugar y lo que queda del
+ * renglón. El Disponible del presupuesto sigue siendo planificado: sólo
+ * cambia si el gasto se pasa de lo presupuestado (ver computeBudget,
+ * `paidByLine`).
  */
 import type {
   BudgetFundBalance,
@@ -29,6 +30,50 @@ export const MOVEMENT_KIND_LABEL: Record<FundMovementKind, string> = {
   adjustment: "Ajuste de saldo",
   investment: "Aporte a inversión",
 };
+
+/**
+ * Cómo se llama un movimiento en el historial de un lugar. Los "payment" de
+ * un renglón son gastos (aportes si el renglón es de Ahorro e inversiones);
+ * los de Vencimientos siguen siendo pagos.
+ */
+export function movementKindLabel(
+  kind: FundMovementKind,
+  lineKind: BudgetLine["kind"] | null | undefined
+): string {
+  if (kind === "payment" && lineKind) return lineKind === "allocation" ? "Aporte" : "Gasto";
+  return MOVEMENT_KIND_LABEL[kind];
+}
+
+/**
+ * Gasto (o aporte) cargado desde un lugar: ¿alcanza el saldo del lugar en el
+ * mes del gasto? Al editar, `excludeId` saca el propio movimiento (su monto
+ * no cuenta como ya descontado). Devuelve null si alcanza o el saldo
+ * disponible si no.
+ */
+export function insufficientBalance({
+  fundId,
+  date,
+  amount,
+  balances,
+  movements,
+  excludeId,
+}: {
+  fundId: string;
+  date: string;
+  /** En la moneda del lugar. */
+  amount: number;
+  balances: Pick<BudgetFundBalance, "fund_id" | "month" | "amount">[];
+  movements: (MovementLike & { id?: string })[];
+  excludeId?: string;
+}): { available: number } | null {
+  const { current } = fundBalance({
+    fundId,
+    month: monthOfDate(date),
+    balances,
+    movements: excludeId ? movements.filter((m) => m.id !== excludeId) : movements,
+  });
+  return round2(amount) > round2(current) ? { available: current } : null;
+}
 
 /** Lo mínimo de un movimiento para las cuentas. */
 export type MovementLike = Pick<FundMovement, "fund_id" | "month" | "kind" | "amount"> &

@@ -3,6 +3,8 @@ import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { getMpCommissions } from "@/lib/commissions/server";
 import { AddFlow } from "@/components/shared/add-flow";
+import { loadSpendData } from "@/lib/budget/spend-server";
+import { formatDate, nowInArgentina } from "@/lib/utils";
 import { loadSplitPeople } from "@/lib/credits/people";
 
 export const metadata = { title: "Nuevo consumo" };
@@ -27,7 +29,8 @@ export default async function NewExpensePage({
     .order("name");
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
 
-  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions] = await Promise.all([
+  const globalRatePromise = getGlobalExchangeRate();
+  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions, spend] = await Promise.all([
     cardsQuery,
     supabase
       .from("categories")
@@ -35,15 +38,17 @@ export default async function NewExpensePage({
       .or(`user_id.eq.${user!.id},user_id.is.null`)
       .order("is_preset", { ascending: false })
       .order("name"),
-    getGlobalExchangeRate(),
+    globalRatePromise,
     getMpCommissions(),
     loadSplitPeople(),
+    globalRatePromise.then((r) => loadSpendData(r?.rate ?? null)),
   ]);
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-8 duration-300 ease-out">
       <AddFlow
-        initialMode="consumo"
+        spend={spend}
+        today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
         cards={cardsResult.data ?? []}
         categories={categoriesResult.data ?? []}
         defaultCardId={card_id}

@@ -9,8 +9,8 @@ interface TypeSwitchOption<T extends string> {
 }
 
 interface TypeSwitchProps<T extends string> {
-  /** Exactamente dos segmentos de 50%. */
-  options: [TypeSwitchOption<T>, TypeSwitchOption<T>];
+  /** Dos o más segmentos del mismo ancho. */
+  options: [TypeSwitchOption<T>, TypeSwitchOption<T>, ...TypeSwitchOption<T>[]];
   value: T;
   onChange: (value: T) => void;
   "aria-label"?: string;
@@ -22,7 +22,7 @@ interface TypeSwitchProps<T extends string> {
 }
 
 /**
- * Selector de tipo compartido (Consumo | Préstamo / Tarjetas | Préstamos).
+ * Selector de tipo compartido (Gasto | Tarjeta | Préstamo / Tarjetas | Préstamos).
  * Segmented control tipo pill, ancho completo, mismo estilo en todas las
  * pantallas. Va siempre inmediatamente debajo del `AppHeader`.
  *
@@ -63,12 +63,13 @@ export function TypeSwitch<T extends string>({
       <span
         aria-hidden
         className={cn(
-          "absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] transition-transform duration-200 ease-out",
+          "absolute inset-y-1 left-1 transition-transform duration-200 ease-out",
           square ? "border border-primary bg-primary/10" : "bg-primary",
           radius
         )}
         style={{
-          transform: activeIndex === 1 ? "translateX(100%)" : "translateX(0)",
+          width: `calc((100% - 0.5rem) / ${options.length})`,
+          transform: `translateX(${activeIndex * 100}%)`,
         }}
       />
 

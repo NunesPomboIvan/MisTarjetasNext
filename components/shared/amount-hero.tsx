@@ -58,7 +58,7 @@ interface HeroAmountInputProps {
   prefix?: string;
 }
 
-function HeroAmountInput({ value, onChange, invalid, readOnly, prefix = "$" }: HeroAmountInputProps) {
+export function HeroAmountInput({ value, onChange, invalid, readOnly, prefix = "$" }: HeroAmountInputProps) {
   const [display, setDisplay] = React.useState<string>(() =>
     value == null || value === 0
       ? ""

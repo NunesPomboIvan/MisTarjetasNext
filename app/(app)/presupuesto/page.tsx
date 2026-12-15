@@ -18,6 +18,7 @@ import { computeCategorySpend } from "@/lib/budget/categories";
 import { billsForMonth, matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
 import { lineCategoryIds } from "@/lib/budget/line-categories";
 import { budgetStartMonth } from "@/lib/budget/settled";
+import { movementKindLabel } from "@/lib/budget/movements";
 import type {
   Bill,
   BudgetFund,
@@ -84,11 +85,17 @@ async function fetchAllMovements(
 }
 
 interface PresupuestoPageProps {
-  searchParams: Promise<{ m?: string }>;
+  searchParams: Promise<{
+    m?: string;
+    /** Abre "Ajustar saldo" de ese lugar (desde el alta de un gasto sin saldo). */
+    ajustar?: string;
+    /** "1": abre Dinero disponible (para agregar un lugar). */
+    lugares?: string;
+  }>;
 }
 
 export default async function PresupuestoPage({ searchParams }: PresupuestoPageProps) {
-  const { m } = await searchParams;
+  const { m, ajustar, lugares } = await searchParams;
   const requestedMonth = isMonthKey(m) ? m : null;
 
   const supabase = await createClient();
@@ -321,6 +328,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   const titularFundIds = new Set((titularFunds ?? []).map((f) => f.id));
   const nameOf = {
     line: new Map(((lines ?? []) as BudgetLine[]).map((l) => [l.id, l.name])),
+    lineKind: new Map(((lines ?? []) as BudgetLine[]).map((l) => [l.id, l.kind])),
     bill: new Map(allBills.map((b) => [b.id, b.name])),
     card: new Map(((cards ?? []) as Card[]).map((c) => [c.id, c.name])),
     installment: new Map(
@@ -362,6 +370,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
             created_at: m.created_at,
             label: labelOf(m),
             linked: Boolean(m.bill_id || m.card_id || m.loan_installment_id || m.credit_id),
+            kindLabel: movementKindLabel(m.kind, m.line_id ? nameOf.lineKind.get(m.line_id) : null),
           }));
 
   const rateByMonth: Record<string, number> = {};
@@ -389,6 +398,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         funds={titularFunds}
         movements={budgetMovements}
         fundBalances={(fundBalances ?? []).map((b) => ({ ...b, amount: Number(b.amount) }))}
+        initialAdjustFundId={ajustar}
+        initialFundsOpen={lugares === "1"}
         otherTitulares={titulares
           .filter((t) => t.id !== activeTitularId)
           .map((t) => ({ id: t.id, name: t.name.trim() }))}

@@ -6,12 +6,14 @@ import {
   convertAmount,
   defaultDateFor,
   fundBalance,
+  insufficientBalance,
   isDateKey,
   lastUsedFundId,
   lineDone,
   lineProgress,
   linkedMovement,
   matchesLink,
+  movementKindLabel,
   signedAmount,
   withoutLinked,
   type MovementLike,
@@ -356,5 +358,137 @@ describe("helpers", () => {
     expect(lastUsedFundId(ms)).toBe("b");
     expect(lastUsedFundId(ms, ["payment"])).toBe("c");
     expect(lastUsedFundId([])).toBeNull();
+  });
+});
+
+describe("gastos desde un lugar (el + → Gasto)", () => {
+  const comida = line("comida-g", "expense", 600000, { category_id: "cat-comida" });
+  const sueldo = line("sueldo-g", "income", 2000000);
+  const card = 109815.72;
+  const balances = [
+    { fund_id: "mp", month: "2026-12", amount: 300000 },
+    { fund_id: "cash", month: "2026-12", amount: 50000 },
+  ];
+  const fundCurrency = { mp: "ARS", cash: "ARS" } as const;
+  const base = {
+    lines: [sueldo, comida],
+    monthValues: new Map<string, number>(),
+    credits: [],
+    rate: 1500,
+    cardsLoans: card,
+    categorySpend: {
+      "cat-comida": {
+        inCards: card,
+        items: [{ key: "k", type: "card" as const, name: "Super", detail: "", amount: card, date: "2026-12-01" }],
+        planned: [],
+      },
+    },
+  };
+  /** Presupuesto con los movimientos del mes pasados a cada renglón. */
+  function budgetWith(movements: MovementLike[], params = base) {
+    const paidByLine = Object.fromEntries(
+      params.lines.map((l) => [
+        l.id,
+        lineDone({ line: l, month: "2026-12", movements, fundCurrency, rate: params.rate }),
+      ])
+    );
+    return computeBudget({ ...params, paidByLine });
+  }
+  const balanceOf = (fundId: string, movements: MovementLike[]) =>
+    fundBalance({ fundId, month: "2026-12", balances, movements }).current;
+  const gasto = (fund: string, amount: number, lineId = "comida-g") =>
+    mv(fund, "payment", amount, "2026-12", { line_id: lineId, date: "2026-12-14" });
+
+  it("Comida con Mercado Pago: baja el lugar, el renglón muestra lo que queda y el Disponible no cambia", () => {
+    const before = budgetWith([]);
+    const movements = [gasto("mp", 20000)];
+    const after = budgetWith(movements);
+    expect(balanceOf("mp", movements)).toBe(280000);
+    const row = after.expenses.find((r) => r.line.id === "comida-g")!;
+    expect(row.shown).toBe(470184.28);
+    expect(row.envelope).toMatchObject({ cardSpent: card, paid: 20000, spent: card + 20000 });
+    expect(after.available).toBe(before.available);
+  });
+
+  it("el mismo gasto con Efectivo baja sólo el saldo de Efectivo", () => {
+    const movements = [gasto("cash", 20000)];
+    expect(balanceOf("cash", movements)).toBe(30000);
+    expect(balanceOf("mp", movements)).toBe(300000);
+    expect(budgetWith(movements).expenses.find((r) => r.line.id === "comida-g")!.shown).toBe(470184.28);
+  });
+
+  it("borrar el gasto deja todo como antes", () => {
+    const before = budgetWith([]);
+    const g = { ...gasto("mp", 20000), id: "g1" };
+    const deleted = [g].filter((m) => m.id !== "g1");
+    const after = budgetWith(deleted);
+    expect(after.available).toBe(before.available);
+    expect(after.expenses.map((r) => r.shown)).toEqual(before.expenses.map((r) => r.shown));
+    expect(balanceOf("mp", deleted)).toBe(300000);
+    // Sin el gasto, el renglón muestra presupuestado − tarjeta.
+    expect(before.expenses.find((r) => r.line.id === "comida-g")!.shown).toBe(490184.28);
+  });
+
+  it("si te pasás, el renglón muestra $0 y el exceso resta del Disponible", () => {
+    const salidas = line("salidas-g", "expense", 60000);
+    const params = { ...base, lines: [sueldo, salidas], cardsLoans: 0, categorySpend: {} };
+    const before = budgetWith([], params);
+    const after = budgetWith([gasto("mp", 75000, "salidas-g")], params);
+    const row = after.expenses.find((r) => r.line.id === "salidas-g")!;
+    expect(row.shown).toBe(0);
+    expect(row.amount).toBe(75000);
+    expect(before.available - after.available).toBe(15000);
+  });
+
+  it("con categorías: tarjeta + lugares más allá de lo presupuestado también resta el exceso", () => {
+    const before = budgetWith([]);
+    // 600.000 − 109.815,72 = 490.184,28 reservado; gastar 500.000 desde un lugar se pasa 9.815,72.
+    const after = budgetWith([gasto("mp", 500000)]);
+    expect(after.expenses.find((r) => r.line.id === "comida-g")!.shown).toBe(0);
+    expect(Math.round((before.available - after.available) * 100) / 100).toBe(9815.72);
+  });
+
+  it("monto mayor al saldo: no se guarda", () => {
+    expect(
+      insufficientBalance({ fundId: "mp", date: "2026-12-14", amount: 300000.01, balances, movements: [] })
+    ).toEqual({ available: 300000 });
+    expect(
+      insufficientBalance({ fundId: "mp", date: "2026-12-14", amount: 300000, balances, movements: [] })
+    ).toBeNull();
+  });
+
+  it("al editar, el propio monto no cuenta como ya descontado", () => {
+    const movements = [{ ...gasto("mp", 250000), id: "g1" }];
+    // Sin excluirlo, sólo quedan 50.000.
+    expect(
+      insufficientBalance({ fundId: "mp", date: "2026-12-14", amount: 260000, balances, movements })
+    ).toEqual({ available: 50000 });
+    expect(
+      insufficientBalance({ fundId: "mp", date: "2026-12-14", amount: 260000, balances, movements, excludeId: "g1" })
+    ).toBeNull();
+  });
+
+  it("un consumo con tarjeta no cambia el saldo de ningún lugar", () => {
+    // El consumo sólo está en categorySpend / cardsLoans: ningún movimiento.
+    const s = budgetWith([]);
+    expect(s.cardsLoans).toBe(card);
+    expect(balanceOf("mp", [])).toBe(300000);
+    expect(balanceOf("cash", [])).toBe(50000);
+  });
+
+  it("Ahorro e inversiones sigue mostrando lo planificado", () => {
+    const usd = line("usd-g", "allocation", 1000, { currency: "USD", is_investment: true });
+    const params = { ...base, lines: [sueldo, usd] };
+    const before = budgetWith([], params);
+    const after = budgetWith([gasto("mp", 150000, "usd-g")], params);
+    expect(after.allocations[0].shown).toBe(1000);
+    expect(after.available).toBe(before.available);
+  });
+
+  it("nombres en el historial de un lugar", () => {
+    expect(movementKindLabel("payment", "expense")).toBe("Gasto");
+    expect(movementKindLabel("payment", "allocation")).toBe("Aporte");
+    expect(movementKindLabel("payment", null)).toBe("Pago");
+    expect(movementKindLabel("income", "income")).toBe("Ingreso");
   });
 });

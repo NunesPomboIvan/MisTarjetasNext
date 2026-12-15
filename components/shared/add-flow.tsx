@@ -10,17 +10,28 @@ import {
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
 import type { SplitPeopleOptions } from "@/lib/credits/people";
 import { LoanForm } from "@/components/loans/loan-form";
+import { SpendForm } from "@/components/budget/spend-form";
+import type { SpendData } from "@/lib/budget/spend-server";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
 import { TypeSwitch } from "@/components/shared/type-switch";
 import type { Card, Category } from "@/lib/supabase/database.types";
 
-type Mode = "consumo" | "prestamo";
+type Mode = "gasto" | "consumo" | "prestamo";
 
+const GASTO_FORM_ID = "add-gasto-form";
 const CONSUMO_FORM_ID = "add-consumo-form";
 const PRESTAMO_FORM_ID = "add-prestamo-form";
 
 interface AddFlowProps {
+  /**
+   * Con qué arranca. Sin indicar: "gasto", salvo que venga con tarjeta,
+   * comprobante, precarga o en modo gastos de tarjeta / fijo (ahí "consumo").
+   */
   initialMode?: Mode;
+  /** Datos para "Gasto" (desde el dinero disponible). Sin esto no se ofrece. */
+  spend?: SpendData;
+  /** Hoy, "YYYY-MM-DD" (Argentina): fecha por defecto del gasto. */
+  today?: string;
   cards: Card[];
   categories: Category[];
   defaultCardId?: string;
@@ -49,7 +60,7 @@ interface FormState {
  * y `/prestamos/new`. Sin encabezado (se sale con el "atrás" del sistema o la
  * bottom bar):
  *
- *   1. TypeSwitch Consumo | Préstamo
+ *   1. TypeSwitch Gasto | Tarjeta | Préstamo ("Tarjeta" es el consumo)
  *   2. Formulario: importe + una card por campo, sobre el fondo de la app
  *   3. Tilde ✓ de guardar, fijo abajo a la derecha (`StickySaveBar`)
  *
@@ -58,7 +69,9 @@ interface FormState {
  * de guardar dispara el `<form>` activo por su id (`requestSubmit()`).
  */
 export function AddFlow({
-  initialMode = "consumo",
+  initialMode,
+  spend,
+  today,
   cards,
   categories,
   defaultCardId,
@@ -70,7 +83,16 @@ export function AddFlow({
   prefill,
   splitOptions,
 }: AddFlowProps) {
-  const [mode, setMode] = React.useState<Mode>(feeMode ? "consumo" : initialMode);
+  const consumoFirst = Boolean(feeMode || recurringMode || defaultCardId || receipt || prefill);
+  const [mode, setMode] = React.useState<Mode>(() => {
+    if (feeMode) return "consumo";
+    const wanted = initialMode ?? (consumoFirst ? "consumo" : "gasto");
+    return wanted === "gasto" && !(spend && today) ? "consumo" : wanted;
+  });
+  const [gastoState, setGastoState] = React.useState<FormState>({
+    canSave: false,
+    saving: false,
+  });
 
   const [consumoState, setConsumoState] = React.useState<FormState>({
     canSave: false,
@@ -81,8 +103,9 @@ export function AddFlow({
     saving: false,
   });
 
-  const active = mode === "consumo" ? consumoState : prestamoState;
-  const activeFormId = mode === "consumo" ? CONSUMO_FORM_ID : PRESTAMO_FORM_ID;
+  const active = mode === "gasto" ? gastoState : mode === "consumo" ? consumoState : prestamoState;
+  const activeFormId =
+    mode === "gasto" ? GASTO_FORM_ID : mode === "consumo" ? CONSUMO_FORM_ID : PRESTAMO_FORM_ID;
 
   function submitActive() {
     const form = document.getElementById(activeFormId);
@@ -98,13 +121,27 @@ export function AddFlow({
           <TypeSwitch
             aria-label="Tipo de carga"
             shape="square"
-            options={[
-              { value: "consumo", label: "Consumo" },
-              { value: "prestamo", label: "Préstamo" },
-            ]}
+            options={
+              spend && today
+                ? [
+                    { value: "gasto", label: "Gasto" },
+                    { value: "consumo", label: "Tarjeta" },
+                    { value: "prestamo", label: "Préstamo" },
+                  ]
+                : [
+                    { value: "consumo", label: "Tarjeta" },
+                    { value: "prestamo", label: "Préstamo" },
+                  ]
+            }
             value={mode}
             onChange={setMode}
           />
+        )}
+
+        {spend && today && (
+          <div hidden={mode !== "gasto"}>
+            <SpendForm data={spend} today={today} formId={GASTO_FORM_ID} onStateChange={setGastoState} />
+          </div>
         )}
 
         <div hidden={mode !== "consumo"}>

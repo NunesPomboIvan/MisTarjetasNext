@@ -4,8 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { forActiveTitular } from "@/lib/titulares/filter";
-import { formatDate, nowInArgentina } from "@/lib/utils";
-import { adjustmentFor, fundBalance, isDateKey, lastUsedFundId, monthOfDate } from "@/lib/budget/movements";
+import { formatCurrency, formatDate, nowInArgentina } from "@/lib/utils";
+import {
+  adjustmentFor,
+  fundBalance,
+  insufficientBalance,
+  isDateKey,
+  lastUsedFundId,
+  monthOfDate,
+} from "@/lib/budget/movements";
 import { ownFund } from "@/lib/budget/movements-server";
 import type { BudgetFund, FundMovementKind } from "@/lib/supabase/database.types";
 
@@ -65,6 +72,38 @@ function validate(input: Pick<MovementInput, "date" | "kind" | "amount" | "note"
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Gasto o aporte de un renglón cargado desde un lugar: no puede superar el
+ * saldo del lugar en el mes del gasto. Al editar, el propio movimiento no
+ * cuenta. Los pagos de Vencimientos no pasan por acá.
+ */
+async function checkBalance(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  { fundId, date, amount, excludeId }: { fundId: string; date: string; amount: number; excludeId?: string }
+): Promise<string | null> {
+  const [{ data: fund }, { data: balances }, { data: movements, error }] = await Promise.all([
+    supabase.from("budget_funds").select("name, currency").eq("id", fundId).eq("user_id", userId).maybeSingle(),
+    supabase.from("budget_fund_balances").select("fund_id, month, amount").eq("fund_id", fundId).eq("user_id", userId),
+    supabase
+      .from("budget_fund_movements")
+      .select("id, fund_id, month, kind, amount")
+      .eq("fund_id", fundId)
+      .eq("user_id", userId),
+  ]);
+  if (error) return /budget_fund_movements/.test(error.message) ? MISSING_0034 : error.message;
+  if (!fund) return "Lugar inválido";
+  const short = insufficientBalance({
+    fundId,
+    date,
+    amount: round2(amount),
+    balances: (balances ?? []).map((b) => ({ ...b, amount: Number(b.amount) })),
+    movements: (movements ?? []).map((m) => ({ ...m, amount: Number(m.amount) })),
+    excludeId,
+  });
+  return short ? `En ${fund.name} tenés ${formatCurrency(short.available, fund.currency)}` : null;
+}
+
 export async function createMovement(input: MovementInput): Promise<MovementResult> {
   const invalid = validate(input);
   if (invalid) return { success: false, error: invalid };
@@ -80,6 +119,10 @@ export async function createMovement(input: MovementInput): Promise<MovementResu
       .eq("user_id", userId)
       .maybeSingle();
     if (!line) return { success: false, error: "Renglón inválido" };
+    if (input.kind === "payment") {
+      const short = await checkBalance(supabase, userId, input);
+      if (short) return { success: false, error: short };
+    }
   }
 
   const { data, error } = await supabase
@@ -109,7 +152,7 @@ export async function updateMovement(
   if (!userId) return { success: false, error: "No autenticado" };
   const { data: current } = await supabase
     .from("budget_fund_movements")
-    .select("kind")
+    .select("kind, line_id, bill_id, card_id, loan_installment_id, credit_id")
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
@@ -117,6 +160,11 @@ export async function updateMovement(
   const invalid = validate({ ...input, kind: current.kind });
   if (invalid) return { success: false, error: invalid };
   if (!(await ownFund(supabase, userId, input.fundId))) return { success: false, error: "Lugar inválido" };
+  const linked = Boolean(current.bill_id || current.card_id || current.loan_installment_id || current.credit_id);
+  if (current.kind === "payment" && current.line_id && !linked) {
+    const short = await checkBalance(supabase, userId, { ...input, excludeId: id });
+    if (short) return { success: false, error: short };
+  }
 
   const { error } = await supabase
     .from("budget_fund_movements")

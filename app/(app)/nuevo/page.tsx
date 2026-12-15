@@ -3,6 +3,8 @@ import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { getMpCommissions } from "@/lib/commissions/server";
 import { AddFlow } from "@/components/shared/add-flow";
+import { loadSpendData } from "@/lib/budget/spend-server";
+import { formatDate, nowInArgentina } from "@/lib/utils";
 import { loadSplitPeople } from "@/lib/credits/people";
 import { parseMercadoPagoReceipt, receiptNote } from "@/lib/receipts/mercadopago";
 import type { ReceiptPrefill } from "@/components/expenses/new-expense-hero";
@@ -46,7 +48,8 @@ export default async function NuevoPage({
     .order("name");
   if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
 
-  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions] = await Promise.all([
+  const globalRatePromise = getGlobalExchangeRate();
+  const [cardsResult, categoriesResult, globalRate, mpCommissions, splitOptions, spend] = await Promise.all([
     cardsQuery,
     supabase
       .from("categories")
@@ -54,9 +57,10 @@ export default async function NuevoPage({
       .or(`user_id.eq.${user!.id},user_id.is.null`)
       .order("is_preset", { ascending: false })
       .order("name"),
-    getGlobalExchangeRate(),
+    globalRatePromise,
     getMpCommissions(),
     loadSplitPeople(),
+    globalRatePromise.then((r) => loadSpendData(r?.rate ?? null)),
   ]);
 
   // Comprobante compartido desde Mercado Pago (Atajo de iOS).
@@ -78,7 +82,10 @@ export default async function NuevoPage({
 
   return (
     <AddFlow
-      initialMode={tipo === "prestamo" ? "prestamo" : "consumo"}
+      // Sin tipo: "Gasto", salvo que venga con tarjeta, comprobante o precarga.
+      initialMode={tipo === "prestamo" ? "prestamo" : undefined}
+      spend={spend}
+      today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
       cards={cardsResult.data ?? []}
       categories={categoriesResult.data ?? []}
       defaultCardId={card_id}

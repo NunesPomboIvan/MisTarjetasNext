@@ -15,10 +15,20 @@ import { lineCategoryIds, lineSpend } from "@/lib/budget/line-categories";
 
 export interface BudgetRow {
   line: BudgetLine;
-  /** Monto en la moneda del renglón. */
+  /** Lo presupuestado del mes (el monto propio o el fijo), en su moneda. */
+  planned: number;
+  /** Lo que resta (o suma) del disponible, en la moneda del renglón. */
   amount: number;
-  /** Monto en pesos (USD × TC). */
+  /** `amount` en pesos (USD × TC). */
   ars: number;
+  /**
+   * Lo que se ve en el renglón, en su moneda. Gastos: lo que queda
+   * (presupuestado − tarjeta − gastado desde lugares, nunca negativo). El
+   * resto: lo planificado.
+   */
+  shown: number;
+  /** `shown` en pesos. */
+  shownArs: number;
   /** true si el mes tiene un monto propio (no usa el fijo). */
   custom: boolean;
   /** Sólo destinos: porcentaje del disponible. */
@@ -31,11 +41,11 @@ export interface BudgetRow {
    */
   envelope?: {
     budget: number;
-    /** Lo gastado: con tarjeta + lo pagado desde un lugar del dinero disponible. */
+    /** Lo gastado: con tarjeta + lo gastado desde un lugar del dinero disponible. */
     spent: number;
-    /** Sólo lo gastado con tarjeta (es lo único que resta del disponible). */
+    /** Sólo lo gastado con tarjeta (ya está en "Tarjetas y préstamos"). */
     cardSpent: number;
-    /** Lo pagado desde un lugar (movimientos del mes). */
+    /** Lo gastado desde un lugar (movimientos del mes). */
     paid: number;
     remaining: number;
     /** Vencimientos sin consumo cargado: todavía no suman, pero van a venir. */
@@ -79,11 +89,53 @@ interface BudgetParams {
   /** Dinero disponible al empezar el mes (en pesos): se suma al disponible. */
   opening?: number;
   /**
-   * Lo pagado desde un lugar en cada renglón (line_id → monto en su moneda).
-   * Sólo se ve en el envelope (suma a lo gastado): no cambia el disponible,
-   * que sigue siendo planificado.
+   * Lo gastado desde un lugar en cada renglón (line_id → monto en su moneda).
+   * El disponible sigue siendo planificado: un gasto dentro de lo
+   * presupuestado no lo cambia (ya estaba reservado); sólo resta lo que se
+   * pasa. Ver `expenseDeduction`.
    */
   paidByLine?: Record<string, number>;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Lo que un gasto resta del disponible (en su moneda), sin contar dos veces
+ * lo de tarjeta (que ya está en "Tarjetas y préstamos"):
+ *
+ * - con categorías: max(presupuestado − tarjeta, gastado desde lugares, 0)
+ * - sin categorías: max(presupuestado, gastado desde lugares)
+ *
+ * Un gasto dentro de lo presupuestado no cambia nada; si te pasás, el
+ * exceso resta.
+ */
+export function expenseDeduction({
+  planned,
+  cardSpent,
+  paid,
+  withCategories,
+}: {
+  planned: number;
+  cardSpent: number;
+  paid: number;
+  withCategories: boolean;
+}): number {
+  return withCategories
+    ? round2(Math.max(planned - cardSpent, paid, 0))
+    : round2(Math.max(planned, paid));
+}
+
+/** Lo que queda de un gasto: presupuestado − tarjeta − gastado desde lugares (nunca negativo). */
+export function expenseLeft({
+  planned,
+  cardSpent,
+  paid,
+}: {
+  planned: number;
+  cardSpent: number;
+  paid: number;
+}): number {
+  return Math.max(round2(planned - cardSpent - paid), 0);
 }
 
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
@@ -109,22 +161,26 @@ export function computeBudget({
     .map((line): BudgetRow => {
       const custom = monthValues.has(line.id);
       const planned = custom ? monthValues.get(line.id)! : Number(line.default_amount);
+      const toArs = (v: number) => toArsAmount(v, line.currency, rate);
+      const paid = line.kind === "expense" ? (paidByLine[line.id] ?? 0) : 0;
       // Gasto en pesos conectado a categorías: lo gastado le va restando.
       if (lineCategoryIds(line).length > 0 && line.kind === "expense" && line.currency === "ARS") {
         const spend = lineSpend(line, categorySpend);
         const cardSpent = spend.inCards;
-        const paid = paidByLine[line.id] ?? 0;
         const spent = cardSpent + paid;
         const plannedBills = spend.planned.reduce((s, p) => s + p.amount, 0);
-        // Lo que falta gastar. Lo de tarjeta ya está en "Tarjetas y
-        // préstamos": no se cuenta dos veces. Lo pagado desde un lugar es
-        // parte de lo planificado: suma a lo gastado, pero no cambia lo que
-        // resta del disponible.
-        const amount = Math.max(planned - cardSpent, 0);
+        // Lo de tarjeta ya está en "Tarjetas y préstamos": no se cuenta dos
+        // veces. Lo gastado desde un lugar ya estaba reservado; sólo resta
+        // lo que se pasa.
+        const amount = expenseDeduction({ planned, cardSpent, paid, withCategories: true });
+        const shown = expenseLeft({ planned, cardSpent, paid });
         return {
           line,
+          planned,
           amount,
           ars: amount,
+          shown,
+          shownArs: shown,
           custom,
           envelope: {
             budget: planned,
@@ -136,7 +192,13 @@ export function computeBudget({
           },
         };
       }
-      return { line, amount: planned, ars: toArsAmount(planned, line.currency, rate), custom };
+      if (line.kind === "expense") {
+        const amount = expenseDeduction({ planned, cardSpent: 0, paid, withCategories: false });
+        const shown = expenseLeft({ planned, cardSpent: 0, paid });
+        return { line, planned, amount, ars: toArs(amount), shown, shownArs: toArs(shown), custom };
+      }
+      const ars = toArs(planned);
+      return { line, planned, amount: planned, ars, shown: planned, shownArs: ars, custom };
     });
 
   const incomes = rows.filter((r) => r.line.kind === "income");

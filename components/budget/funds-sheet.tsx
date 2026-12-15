@@ -36,6 +36,8 @@ import type { BudgetFund, Currency, FundMovement } from "@/lib/supabase/database
 /** Movimiento del historial de un lugar. */
 type HistoryMovement = Pick<FundMovement, "id" | "date" | "month" | "kind" | "amount" | "note"> & {
   label: string | null;
+  /** "Gasto", "Aporte", "Pago"… (si no viene, el del tipo). */
+  kindLabel?: string;
 };
 
 export const FUND_ICON: Record<FundKind, typeof Building2> = {
@@ -203,7 +205,7 @@ export function FundDetailSheet<M extends HistoryMovement>({
                   </h3>
                   {byMonth.size === 0 ? (
                     <p className="text-[13px] text-muted-foreground">
-                      Todavía no hay pagos ni cobros registrados en este lugar.
+                      Todavía no hay movimientos registrados en este lugar.
                     </p>
                   ) : (
                     [...byMonth.entries()].map(([m, list]) => (
@@ -221,12 +223,12 @@ export function FundDetailSheet<M extends HistoryMovement>({
                               >
                                 <span className="min-w-0 flex-1">
                                   <span className="block truncate text-[13.5px] font-medium text-foreground">
-                                    {mv.label ?? MOVEMENT_KIND_LABEL[mv.kind]}
+                                    {mv.label ?? mv.kindLabel ?? MOVEMENT_KIND_LABEL[mv.kind]}
                                   </span>
                                   <span className="block truncate text-[11.5px] text-muted-foreground">
                                     {[
                                       formatDate(parseLocalDate(mv.date), "dd/MM"),
-                                      mv.label ? MOVEMENT_KIND_LABEL[mv.kind] : null,
+                                      mv.label ? (mv.kindLabel ?? MOVEMENT_KIND_LABEL[mv.kind]) : null,
                                       mv.note,
                                     ]
                                       .filter(Boolean)
