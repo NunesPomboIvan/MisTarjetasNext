@@ -19,6 +19,7 @@ import {
   type MovementLike,
 } from "@/lib/budget/movements";
 import type { BudgetLine, FundMovement } from "@/lib/supabase/database.types";
+import type { CategorySpendByMonth } from "@/lib/budget/categories";
 
 let order = 0;
 function line(
@@ -385,7 +386,7 @@ describe("gastos desde un lugar (el + → Gasto)", () => {
     },
   };
   /** Presupuesto con los movimientos del mes pasados a cada renglón. */
-  function budgetWith(movements: MovementLike[], params = base) {
+  function budgetWith(movements: MovementLike[], params: Omit<typeof base, "categorySpend"> & { categorySpend: CategorySpendByMonth[string] } = base) {
     const paidByLine = Object.fromEntries(
       params.lines.map((l) => [
         l.id,

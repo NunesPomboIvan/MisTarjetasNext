@@ -135,7 +135,13 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
         payments={payments}
         links={Object.fromEntries(links)}
         dues={dues}
-        cards={allCards.map((c) => ({ id: c.id, name: c.bank || c.name, lastFour: c.last_four }))}
+        cards={allCards.map((c) => ({
+          id: c.id,
+          name: c.bank || c.name,
+          lastFour: c.last_four,
+          type: c.type,
+          color: c.color,
+        }))}
         canPickCard={!billsError && !cardColumnError}
         categories={(categories ?? []) as Category[]}
         canPickCategory={!billsError && !categoryColumnError}

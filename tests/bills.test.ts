@@ -9,6 +9,7 @@ import {
   similarBillName,
 } from "@/lib/bills";
 import type { Bill, Card } from "@/lib/supabase/database.types";
+import type { BillPaymentRow } from "@/lib/bills";
 import type { PeriodDetailCard } from "@/lib/vencimientos";
 
 const bill = (p: Partial<Bill>): Bill => ({
@@ -214,5 +215,98 @@ describe("similarBillName", () => {
     expect(similarBillName("Metrogas", "Metrogas SA")).toBe(true);
     expect(similarBillName("Gas", "Metrogas")).toBe(false);
     expect(similarBillName("Luz", "Luz")).toBe(true);
+  });
+});
+
+describe("matchBillExpenses: orden de búsqueda", () => {
+  // Cierra el 10, vence el 20.
+  const cardA = {
+    id: "macro",
+    name: "Macro",
+    close_date: "2026-01-10",
+    due_date: "2026-01-20",
+    date_overrides: null,
+  } as unknown as Card;
+  const cardB = { ...cardA, id: "macro2" } as Card;
+  const cards = [cardA, cardB];
+  const parentOf = new Map([["gas", "serv"]]);
+  const gas = bill({ id: "gas", name: "Metrogas", due_day: 15, month: "2026-10", card_id: "macro", category_id: "serv" } as Partial<Bill>);
+  const expense = (p: Record<string, unknown>) =>
+    ({
+      id: "e1",
+      card_id: "macro",
+      category_id: "serv",
+      description: "Metrogas",
+      installments: 1,
+      installment_amount: 20000,
+      installment_amounts: null,
+      recurring: false,
+      expense_date: "2026-12-15",
+      currency: "ARS",
+      exchange_rate: null,
+      excluded_installments: [],
+      next_period: null,
+      ...p,
+    }) as never;
+  const match = (expenses: never[], opts: { bills?: Bill[]; payments?: BillPaymentRow[]; months?: string[] } = {}) =>
+    matchBillExpenses({
+      bills: opts.bills ?? [gas],
+      payments: opts.payments ?? [],
+      expenses,
+      cards,
+      months: opts.months ?? ["2026-11", "2026-12"],
+      parentOf,
+    });
+
+  it("categoría madre / subcategoría: nombre parecido en la misma familia", () => {
+    const links = match([expense({ description: "Metrogas SA", category_id: "gas" })]);
+    expect(links.get("gas:2026-12")?.expenseId).toBe("e1");
+    // Nombre parecido pero de otra familia: no.
+    expect(match([expense({ description: "Metrogas SA", category_id: "comida" })]).size).toBe(0);
+    // Nombre igual: alcanza en la misma tarjeta, sin importar la categoría.
+    expect(match([expense({ category_id: "comida" })]).get("gas:2026-12")?.expenseId).toBe("e1");
+  });
+
+  it("otra tarjeta: nombre igual, misma familia y mismo mes", () => {
+    expect(match([expense({ card_id: "macro2", category_id: "gas" })]).get("gas:2026-12")?.expenseId).toBe("e1");
+    // Nombre parecido, otra familia u otro mes: no.
+    expect(match([expense({ card_id: "macro2", description: "Metrogas SA" })]).size).toBe(0);
+    expect(match([expense({ card_id: "macro2", category_id: "comida" })]).size).toBe(0);
+    expect(match([expense({ card_id: "macro2", expense_date: "2027-01-02" })]).size).toBe(0);
+    // Primero la misma tarjeta: el de la otra queda libre.
+    const both = match([expense({ id: "otra", card_id: "macro2" }), expense({ expense_date: "2026-12-20" })]);
+    expect(both.get("gas:2026-12")?.expenseId).toBe("e1");
+  });
+
+  it("cierre corrido: noviembre no se queda con el consumo de diciembre", () => {
+    // Vence el 15/11, después del cierre del 10/11: entra en el resumen
+    // 11/11–10/12, el mismo que el consumo del 05/12.
+    const links = match([expense({ expense_date: "2026-12-05" })]);
+    expect(links.get("gas:2026-12")?.expenseId).toBe("e1");
+    expect(links.has("gas:2026-11")).toBe(false);
+    // Sin el de diciembre en el mismo mes, sí lo toma noviembre (mismo resumen).
+    const onlyNov = match([expense({ expense_date: "2026-12-05" })], { months: ["2026-11"] });
+    expect(onlyNov.get("gas:2026-11")?.expenseId).toBe("e1");
+  });
+
+  it("expense_id: el consumo guardado, aunque el servicio no tenga tarjeta o sea de otro mes", () => {
+    const cash = { ...gas, card_id: null } as Bill;
+    const payments: BillPaymentRow[] = [
+      { bill_id: "gas", month: "2026-11", paid_date: null, amount: 21000, expense_id: "e1" },
+    ];
+    const e = expense({ card_id: "macro2", description: "Pago gas", category_id: "comida", expense_date: "2026-12-02" });
+    const links = match([e], { bills: [cash], payments });
+    expect(links.get("gas:2026-11")).toEqual({ expenseId: "e1", description: "Pago gas", date: "2026-12-02" });
+    const [nov] = billsForMonth([cash], payments, "2026-11", links);
+    expect(nov.paid).toBe(true);
+    // El guardado no lo toma otro mes.
+    expect(links.has("gas:2026-12")).toBe(false);
+    // Ese monto es "el último pagado" para los meses siguientes.
+    expect(billAmountForMonth(cash, payments, "2026-12")).toEqual({ amount: 21000, source: "last", fromMonth: "2026-11" });
+    // Borrado el consumo: vuelve a No pagado (y el vínculo queda en null).
+    const gone = match([], { bills: [cash], payments });
+    expect(billsForMonth([cash], payments, "2026-11", gone)[0].paid).toBe(false);
+    const cleared = [{ ...payments[0], expense_id: null }];
+    expect(billAmountForMonth(cash, cleared, "2026-12").source).toBe("estimate");
   });
 });
