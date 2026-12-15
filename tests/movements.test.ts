@@ -385,7 +385,12 @@ describe("gastos desde un lugar (el + → Gasto)", () => {
     },
   };
   /** Presupuesto con los movimientos del mes pasados a cada renglón. */
-  function budgetWith(movements: MovementLike[], params = base) {
+  function budgetWith(
+    movements: MovementLike[],
+    params: Omit<typeof base, "categorySpend"> & {
+      categorySpend: Parameters<typeof computeBudget>[0]["categorySpend"];
+    } = base
+  ) {
     const paidByLine = Object.fromEntries(
       params.lines.map((l) => [
         l.id,
