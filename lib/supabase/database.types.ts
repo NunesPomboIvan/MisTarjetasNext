@@ -865,6 +865,8 @@ export interface Database {
           amount: number | null;
           /** "Eliminar solo este mes" (migración 0028; sin ella no viene). */
           skipped?: boolean;
+          /** Consumo de tarjeta con que se pagó (migración 0036; sin ella no viene). */
+          expense_id?: string | null;
           created_at: string;
         };
         Insert: {
@@ -875,12 +877,14 @@ export interface Database {
           paid_date?: string | null;
           amount?: number | null;
           skipped?: boolean;
+          expense_id?: string | null;
           created_at?: string;
         };
         Update: {
           paid_date?: string | null;
           amount?: number | null;
           skipped?: boolean;
+          expense_id?: string | null;
         };
         Relationships: [];
       };

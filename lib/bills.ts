@@ -12,7 +12,8 @@
  * Medio de pago: con `card_id` el servicio se paga con esa tarjeta, pero NO es
  * débito automático: lo pagás vos y cargás el consumo en la tarjeta. Se tilda
  * como cualquier otro, o queda pagado solo cuando aparece el consumo
- * (matchBillExpenses).
+ * (matchBillExpenses). Al pagarlo con una tarjeta desde Vencimientos (con o
+ * sin `card_id`) se carga el consumo y se guarda en `expense_id`.
  *
  * "Eliminar solo este mes": una fila de bill_payments con `skipped` borra esa
  * ocurrencia sin tocar la serie.
@@ -32,6 +33,11 @@ export type BillPaymentRow = Pick<BillPayment, "bill_id" | "month" | "paid_date"
   amount?: number | null;
   /** "Eliminar solo este mes" (migración 0028; sin ella no viene). */
   skipped?: boolean | null;
+  /**
+   * Consumo de tarjeta con que se pagó (migración 0036). Pagado mientras el
+   * consumo exista: al borrarlo queda en null y vuelve a "No pagado".
+   */
+  expense_id?: string | null;
 };
 
 /** Un vencimiento pagado con un consumo cargado en la tarjeta. */
@@ -104,7 +110,8 @@ export function billAmountForMonth(
   for (const p of payments) {
     if (p.bill_id !== bill.id || p.amount == null || p.skipped) continue;
     if (p.month === month) return { amount: Number(p.amount), source: "month" };
-    if (p.month < month && p.paid_date != null && (!last || p.month > last.month)) last = p;
+    const paid = p.paid_date != null || p.expense_id != null;
+    if (p.month < month && paid && (!last || p.month > last.month)) last = p;
   }
   if (last) return { amount: Number(last.amount), source: "last", fromMonth: last.month };
   if (bill.amount != null) return { amount: Number(bill.amount), source: "estimate" };
@@ -269,15 +276,29 @@ type LinkableExpense = Pick<
 > &
   ExpenseForPeriod & { installment_amount: number };
 
+/** Raíz de la familia de una categoría: su madre, o ella misma. */
+function categoryRoot(cat: string | null | undefined, parentOf?: Map<string, string>): string | null {
+  if (!cat) return null;
+  return parentOf?.get(cat) ?? cat;
+}
+
 /**
- * Vincula cada vencimiento con tarjeta con el consumo que lo paga: misma
- * tarjeta, misma categoría (o una subcategoría de ella), nombre igual o
- * parecido y del mismo mes (fecha del consumo en el mes del vencimiento, o
- * cae en el mismo resumen). No se guarda: se recalcula siempre, así que al
- * borrar el consumo el vencimiento vuelve solo a "No pagado".
+ * Vincula cada vencimiento con el consumo que lo paga. Se recalcula siempre
+ * (no se guarda), así que al borrar el consumo vuelve solo a "No pagado".
+ * Se busca por pasos, cada uno para TODOS los vencimientos antes del
+ * siguiente (así un mes no se queda con el consumo de otro cuando se corre
+ * el cierre de la tarjeta):
+ *  1. El consumo guardado al pagar con tarjeta (bill_payments.expense_id),
+ *     aunque el servicio no tenga tarjeta o el consumo sea de otro mes.
+ *  2. Misma tarjeta y fecha del consumo en el mes del vencimiento.
+ *  3. Misma tarjeta y mismo resumen.
+ *  4. Otra tarjeta: nombre igual, misma familia de categorías y fecha en el
+ *     mismo mes.
+ * En 2 y 3 alcanza con el nombre igual (sin importar la categoría), o
+ * parecido y de la misma familia (la madre y sus subcategorías).
  *
- * Un consumo paga un solo vencimiento por mes; si hay varios candidatos, el
- * de fecha más cercana al vencimiento.
+ * Un consumo paga un solo vencimiento (un fijo mensual, uno por mes); si hay
+ * varios candidatos, el de fecha más cercana al vencimiento.
  */
 export function matchBillExpenses({
   bills,
@@ -299,58 +320,110 @@ export function matchBillExpenses({
   const cardById = new Map(cards.map((c) => [c.id, c]));
   const skipped = skippedOccurrences(payments);
   const used = new Set<string>();
-  const byCard = new Map<string, LinkableExpense[]>();
-  for (const e of expenses) byCard.set(e.card_id, [...(byCard.get(e.card_id) ?? []), e]);
+  const expenseById = new Map(expenses.map((e) => [e.id, e]));
+  const savedExpense = new Map<string, string>();
+  for (const p of payments) {
+    if (p.expense_id && !p.skipped) savedExpense.set(billOccurrenceKey(p.bill_id, p.month), p.expense_id);
+  }
 
   const occurrences = bills
-    .filter((b) => b.card_id && cardById.has(b.card_id))
     .flatMap((bill) =>
       months
         .filter((m) => billAppliesTo(bill, m) && !skipped.has(billOccurrenceKey(bill.id, m)))
-        .map((month) => ({ bill, month, due: billDueDateKey(month, bill.due_day) }))
+        .map((month) => ({
+          bill,
+          month,
+          key: billOccurrenceKey(bill.id, month),
+          due: billDueDateKey(month, bill.due_day),
+        }))
     )
     .sort((a, b) => a.due.localeCompare(b.due) || a.bill.name.localeCompare(b.bill.name));
 
-  // Candidatos de cada servicio (tarjeta, categoría y nombre): una sola vez.
+  const usedKey = (e: LinkableExpense, month: string) => (e.recurring ? `${e.id}:${month}` : e.id);
+  const dateOf = (e: LinkableExpense) => String(e.expense_date).slice(0, 10);
+  const link = (o: (typeof occurrences)[number], e: LinkableExpense) => {
+    used.add(usedKey(e, o.month));
+    links.set(o.key, {
+      expenseId: e.id,
+      description: e.description,
+      date: e.recurring ? o.due : dateOf(e),
+    });
+  };
+
+  // 1. El consumo guardado.
+  for (const o of occurrences) {
+    const id = savedExpense.get(o.key);
+    const e = id ? expenseById.get(id) : undefined;
+    if (!e || used.has(usedKey(e, o.month))) continue;
+    link(o, e);
+  }
+
+  const familyOf = (cat: string | null | undefined) => categoryRoot(cat, parentOf);
+  const sameFamily = (a: string | null | undefined, b: string | null | undefined) =>
+    familyOf(a) === familyOf(b);
+  const sameName = (a: string, b: string) => {
+    const x = normalizeName(a);
+    return x !== "" && x === normalizeName(b);
+  };
+  const byCard = new Map<string, LinkableExpense[]>();
+  for (const e of expenses) byCard.set(e.card_id, [...(byCard.get(e.card_id) ?? []), e]);
+
+  // Candidatos de cada servicio en su tarjeta (pasos 2 y 3): una sola vez.
   const candidates = new Map<string, LinkableExpense[]>();
-  const candidatesOf = (bill: Bill) => {
+  const sameCardCandidates = (bill: Bill) => {
     let list = candidates.get(bill.id);
     if (!list) {
-      list = (byCard.get(bill.card_id!) ?? []).filter((e) => {
-        const cat = e.category_id ?? null;
-        const sameCategory =
-          cat === (bill.category_id ?? null) || (cat != null && parentOf?.get(cat) === bill.category_id);
-        return sameCategory && similarBillName(bill.name, e.description);
-      });
+      list = (byCard.get(bill.card_id!) ?? []).filter(
+        (e) =>
+          sameName(bill.name, e.description) ||
+          (similarBillName(bill.name, e.description) && sameFamily(e.category_id, bill.category_id))
+      );
       candidates.set(bill.id, list);
     }
     return list;
   };
 
-  for (const { bill, month, due } of occurrences) {
-    const list = candidatesOf(bill);
-    if (list.length === 0) continue;
-    const card = cardById.get(bill.card_id!)!;
-    const period = getPeriodForDate(card, parseLocalDate(due));
-    const dueTime = parseLocalDate(due).getTime();
-    let best: { e: LinkableExpense; key: string; dist: number } | null = null;
-    for (const e of list) {
-      const date = String(e.expense_date).slice(0, 10);
-      const sameMonth = !e.recurring && date.slice(0, 7) === month;
-      if (!sameMonth && !(getAmountInPeriodArs(e, period) > 0)) continue;
-      // Un fijo mensual paga un vencimiento por mes.
-      const key = e.recurring ? `${e.id}:${month}` : e.id;
-      if (used.has(key)) continue;
-      const dist = Math.abs(parseLocalDate(date).getTime() - dueTime);
-      if (!best || dist < best.dist) best = { e, key, dist };
+  /** Un paso: para cada vencimiento sin consumo, el candidato más cercano. */
+  const step = (
+    eligible: (o: (typeof occurrences)[number]) => boolean,
+    candidatesOf: (o: (typeof occurrences)[number]) => LinkableExpense[],
+    accepts: (o: (typeof occurrences)[number], e: LinkableExpense) => boolean
+  ) => {
+    for (const o of occurrences) {
+      if (links.has(o.key) || !eligible(o)) continue;
+      const dueTime = parseLocalDate(o.due).getTime();
+      let best: { e: LinkableExpense; dist: number } | null = null;
+      for (const e of candidatesOf(o)) {
+        if (used.has(usedKey(e, o.month)) || !accepts(o, e)) continue;
+        const dist = Math.abs(parseLocalDate(dateOf(e)).getTime() - dueTime);
+        if (!best || dist < best.dist) best = { e, dist };
+      }
+      if (best) link(o, best.e);
     }
-    if (!best) continue;
-    used.add(best.key);
-    links.set(billOccurrenceKey(bill.id, month), {
-      expenseId: best.e.id,
-      description: best.e.description,
-      date: best.e.recurring ? due : String(best.e.expense_date).slice(0, 10),
-    });
-  }
+  };
+  const inMonth = (o: { month: string }, e: LinkableExpense) =>
+    !e.recurring && dateOf(e).slice(0, 7) === o.month;
+  const withCard = (o: { bill: Bill }) => o.bill.card_id != null && cardById.has(o.bill.card_id);
+
+  // 2. Misma tarjeta, fecha en el mismo mes.
+  step(withCard, (o) => sameCardCandidates(o.bill), inMonth);
+
+  // 3. Misma tarjeta, mismo resumen.
+  step(
+    withCard,
+    (o) => sameCardCandidates(o.bill),
+    (o, e) => {
+      const period = getPeriodForDate(cardById.get(o.bill.card_id!)!, parseLocalDate(o.due));
+      return getAmountInPeriodArs(e, period) > 0;
+    }
+  );
+
+  // 4. Otra tarjeta: nombre igual, misma familia y mismo mes.
+  step(
+    withCard,
+    (o) => expenses.filter((e) => e.card_id !== o.bill.card_id && sameName(o.bill.name, e.description)),
+    (o, e) => inMonth(o, e) && sameFamily(e.category_id, o.bill.category_id)
+  );
+
   return links;
 }

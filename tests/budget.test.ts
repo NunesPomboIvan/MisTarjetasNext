@@ -492,4 +492,62 @@ describe("computeCategorySpend", () => {
     expect(april.inCards).toBe(41000);
     expect(april.planned.map((p) => p.name)).toEqual(["Metrogas"]);
   });
+
+  it("con tarjeta y marcado como pagado sin consumo: no va a previsto", () => {
+    const gas = bill({ id: "gas", name: "Metrogas", amount: 20000, card_id: "visa" });
+    const out = computeCategorySpend({
+      categoryIds: ["cat-serv"],
+      cards: [card],
+      expenses: [],
+      bills: [gas],
+      payments: [{ bill_id: "gas", month: "2026-03", paid_date: "2026-03-09", amount: 20000 }],
+      months: ["2026-03", "2026-04"],
+    });
+    // Marzo pagado a mano: fuera. Abril sigue previsto (resumen que vence en mayo).
+    expect(out["2026-04"]?.["cat-serv"]).toBeUndefined();
+    expect(out["2026-05"]["cat-serv"].planned.map((p) => p.key)).toEqual(["bill:gas:2026-04"]);
+  });
+
+  it("sin tarjeta, pagado con una tarjeta (expense_id): no va a previsto", () => {
+    const luz = bill({ id: "luz", name: "Luz" });
+    const payments = [{ bill_id: "luz", month: "2026-03", paid_date: null, amount: 30000, expense_id: "c1" }];
+    const expenses = [expense({ id: "c1", description: "Luz", category_id: "cat-serv", installment_amount: 30000, expense_date: "2026-03-12" })];
+    const links = matchBillExpenses({ bills: [luz], payments, expenses, cards: [card], months: ["2026-03"] });
+    const out = computeCategorySpend({
+      categoryIds: ["cat-serv"],
+      cards: [card],
+      expenses,
+      bills: [luz],
+      payments,
+      months: ["2026-03"],
+      links,
+    });
+    expect(out["2026-03"]?.["cat-serv"]).toBeUndefined();
+    // El consumo suma una vez, en el resumen que vence en abril.
+    expect(out["2026-04"]["cat-serv"].inCards).toBe(30000);
+    expect(out["2026-04"]["cat-serv"].planned).toEqual([]);
+  });
+
+  it("Metrogas pagado con otra tarjeta del mismo banco: una sola vez, en gastado", () => {
+    const other = { ...card, id: "visa2" } as Card;
+    const gas = bill({ id: "gas", name: "Metrogas", amount: 19772.71, due_day: 15, card_id: "visa" });
+    const expenses = [
+      expense({ id: "c1", card_id: "visa2", description: "Metrogas", category_id: "cat-serv", installment_amount: 19772.71, expense_date: "2026-03-15" }),
+    ];
+    const payments = [{ bill_id: "gas", month: "2026-03", paid_date: "2026-03-15", amount: 19772.71 }];
+    const links = matchBillExpenses({ bills: [gas], payments, expenses, cards: [card, other], months: ["2026-03"] });
+    expect(links.get("gas:2026-03")?.expenseId).toBe("c1");
+    const out = computeCategorySpend({
+      categoryIds: ["cat-serv"],
+      cards: [card, other],
+      expenses,
+      bills: [gas],
+      payments,
+      months: ["2026-03"],
+      links,
+    });
+    const april = out["2026-04"]["cat-serv"];
+    expect(april.items.map((i) => i.name)).toEqual(["Metrogas"]);
+    expect(april.planned).toEqual([]);
+  });
 });

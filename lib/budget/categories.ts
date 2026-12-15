@@ -7,7 +7,7 @@
  * - Gastado (inCards / items): SÓLO consumos de tarjeta, en el mes en que
  *   VENCE el resumen (cuando se pagan). Ya se restan en "Tarjetas y préstamos".
  * - Previsto (planned): vencimientos de esas categorías que todavía no tienen
- *   consumo cargado. No suman al gastado: el mismo pago no se cuenta dos veces
+ *   consumo cargado ni están marcados como pagados. No suman al gastado: el mismo pago no se cuenta dos veces
  *   (el vencimiento y el consumo con que se pagó). Los con tarjeta caen en el
  *   mes en que vence ese resumen; los en efectivo, en su mes y mientras no
  *   estén pagados.
@@ -151,7 +151,8 @@ export function computeCategorySpend({
   const viaCard = (b: Bill) => b.card_id != null && cardIds.has(b.card_id);
   const cash = catBills.filter((b) => !viaCard(b));
   for (const month of months) {
-    for (const o of billsForMonth(cash, payments, month)) {
+    // Pagados a mano o con un consumo vinculado (ej. pagado con una tarjeta).
+    for (const o of billsForMonth(cash, payments, month, links)) {
       if (o.paid) continue;
       add(month, o.bill.category_id!, "planned", {
         key: `bill:${o.bill.id}:${month}`,
@@ -165,8 +166,13 @@ export function computeCategorySpend({
     }
   }
   const byId = new Map(catBills.map((b) => [b.id, b]));
+  // Marcado como pagado a mano: ya no se espera nada, aunque no haya consumo.
+  const markedPaid = new Set(
+    payments.filter((p) => p.paid_date != null).map((p) => billOccurrenceKey(p.bill_id, p.month))
+  );
   for (const ch of cardBillCharges(catBills.filter(viaCard), payments, cards, months)) {
-    if (links?.has(billOccurrenceKey(ch.billId, ch.billMonth))) continue;
+    const key = billOccurrenceKey(ch.billId, ch.billMonth);
+    if (links?.has(key) || markedPaid.has(key)) continue;
     const bill = byId.get(ch.billId)!;
     const card = cards.find((c) => c.id === bill.card_id);
     add(ch.cardDueMonth, bill.category_id!, "planned", {

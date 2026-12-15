@@ -17,6 +17,7 @@ import { differenceInCalendarDays } from "date-fns";
 import {
   createBill,
   deleteBillOccurrence,
+  payBillWithCard,
   setBillAmount,
   setBillPaid,
   updateBill,
@@ -50,7 +51,7 @@ import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import { CategorySelect } from "@/components/shared/category-select";
 import { useFundPicker } from "@/components/budget/fund-picker";
-import type { Bill, Category, Currency } from "@/lib/supabase/database.types";
+import type { Bill, CardType, Category, Currency } from "@/lib/supabase/database.types";
 
 export interface MonthDues {
   cards: PeriodDetailCard[];
@@ -85,6 +86,9 @@ export interface BillCard {
   id: string;
   name: string;
   lastFour: string;
+  /** Red (Visa, Mastercard…), para elegirla al pagar un servicio. */
+  type?: CardType;
+  color?: string | null;
 }
 
 /** Un vencimiento del mes, venga de un servicio, una tarjeta o un préstamo. */
@@ -108,6 +112,8 @@ interface DueItem {
   toggle?: (paid: boolean, fundId?: string | null) => Promise<{ success: boolean; error?: string }>;
   /** Pagado por un consumo cargado: no se destilda a mano (se avisa por qué). */
   locked?: string;
+  /** Servicios: pagarlo con una tarjeta (carga el consumo en ella). */
+  payWithCard?: (cardId: string) => Promise<{ success: boolean; error?: string; message?: string }>;
 }
 
 type Editing = { bill: Bill | null; occurrence?: BillOccurrence } | null;
@@ -241,6 +247,7 @@ export function BillsView({
     occurrence: o,
     // Lo que se paga queda como "el último pagado" para los meses siguientes.
     toggle: (paid, fundId) => setBillPaid(o.bill.id, month, paid, o.amount, fundId),
+    payWithCard: (cardId) => payBillWithCard(o.bill.id, month, cardId),
     locked: o.linkedExpense
       ? `Lo paga el consumo "${o.linkedExpense.description}". Si lo borrás, vuelve a "No pagado".`
       : undefined,
@@ -347,14 +354,14 @@ export function BillsView({
           {pending.length > 0 && (
             <DueSection title="Por pagar">
               {pending.map((i) => (
-                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
+                <DueRow key={i.key} item={i} cards={cards} today={today} onEdit={() => edit(i)} />
               ))}
             </DueSection>
           )}
           {paid.length > 0 && (
             <DueSection title="Pagados">
               {paid.map((i) => (
-                <DueRow key={i.key} item={i} today={today} onEdit={() => edit(i)} />
+                <DueRow key={i.key} item={i} cards={cards} today={today} onEdit={() => edit(i)} />
               ))}
             </DueSection>
           )}
@@ -396,10 +403,20 @@ function dueLabel(dueDateKey: string, today: string): { text: string; overdue: b
   return { text: `${days} día${days === 1 ? "" : "s"}`, overdue: false, soon: days <= 5 };
 }
 
-function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit: () => void }) {
+function DueRow({
+  item,
+  cards,
+  today,
+  onEdit,
+}: {
+  item: DueItem;
+  cards: BillCard[];
+  today: string;
+  onEdit: () => void;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const { pick, picker } = useFundPicker();
+  const { pick, pickPayment, picker } = useFundPicker();
 
   async function toggle() {
     if (item.locked) {
@@ -411,12 +428,23 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
     // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
     let fundId: string | null = null;
     if (!item.paid) {
-      const picked = await pick({
-        kind: "payment",
-        description:
-          item.amount != null ? `${item.name} · ${formatCurrency(item.amount, item.currency)}` : item.name,
-      });
+      const description =
+        item.amount != null ? `${item.name} · ${formatCurrency(item.amount, item.currency)}` : item.name;
+      // Servicios: también con una tarjeta (la del servicio, primero).
+      const payWithCard = item.payWithCard;
+      const picked = payWithCard
+        ? await pickPayment({ description, cards, preferredCardId: item.bill?.card_id })
+        : await pick({ kind: "payment", description });
       if (picked === undefined) return;
+      if (picked !== null && typeof picked === "object") {
+        startTransition(async () => {
+          const r = await payWithCard!(picked.cardId);
+          if (r.success) toast.success(r.message ?? "Consumo cargado");
+          else toast.error(r.error ?? "No se pudo cargar el consumo");
+          router.refresh();
+        });
+        return;
+      }
       fundId = picked;
     }
     startTransition(async () => {

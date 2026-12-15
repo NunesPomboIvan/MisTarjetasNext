@@ -253,17 +253,6 @@ export function InvestmentsView({
         </div>
       </section>
 
-      {goals != null && (
-        <GoalsSection
-          goals={goals.filter((g) => !g.archived)}
-          investments={rows}
-          rate={rate}
-          today={today}
-          onOpen={(g) => setGoalDetailId(g.id)}
-          onNew={() => setGoalEditing({ goal: null })}
-        />
-      )}
-
       <section className="space-y-2">
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           Mis inversiones
@@ -339,6 +328,17 @@ export function InvestmentsView({
           </p>
         )}
       </section>
+
+      {goals != null && (
+        <GoalsSection
+          goals={goals.filter((g) => !g.archived)}
+          investments={rows}
+          rate={rate}
+          today={today}
+          onOpen={(g) => setGoalDetailId(g.id)}
+          onNew={() => setGoalEditing({ goal: null })}
+        />
+      )}
 
       <InvestmentSheet
         key={editing ? (editing.row?.id ?? "new") : "none"}

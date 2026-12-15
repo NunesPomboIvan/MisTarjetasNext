@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import type { Currency } from "@/lib/supabase/database.types";
+import { billAmountForMonth, type BillPaymentRow } from "@/lib/bills";
+import { getGlobalExchangeRate } from "@/lib/exchange/server";
+import { getCloseDayChoice, parseLocalDate } from "@/lib/periods/calculate";
+import { createExpense } from "@/actions/expenses";
 import {
   deleteLinkedMovements,
   recordLinkedMovement,
@@ -250,6 +254,104 @@ export async function setBillPaid(
   return movementError
     ? { success: false, error: `Quedó pagado, pero no se registró el movimiento: ${movementError}` }
     : { success: true };
+}
+
+/**
+ * Paga el vencimiento de un mes con una tarjeta de crédito: carga el consumo
+ * en esa tarjeta (hoy, 1 pago, con el nombre, monto del mes, moneda y
+ * categoría del servicio) y lo vincula al mes del servicio (expense_id, con
+ * paid_date en null): queda pagado mientras exista el consumo.
+ *
+ * - Si hoy cierra la tarjeta, respeta su preferencia (close_day_next).
+ * - En dólares usa el TC global; sin TC, o sin monto, no carga nada.
+ * - Si el consumo ya estaba cargado (duplicado), vincula ése.
+ * - Si falla el vínculo, borra el consumo recién creado.
+ * - Sin la migración 0036: carga el consumo y marca paid_date.
+ */
+export async function payBillWithCard(
+  billId: string,
+  month: string,
+  cardId: string
+): Promise<BillResult & { message?: string }> {
+  if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
+  const { supabase, userId } = await getUserClient();
+  if (!userId) return { success: false, error: "No autenticado" };
+
+  const [{ data: bill }, { data: payments }, { data: card }] = await Promise.all([
+    supabase.from("bills").select("*").eq("id", billId).eq("user_id", userId).maybeSingle(),
+    // Con "*": skipped (0028) y expense_id (0036) vienen sólo si existen.
+    supabase.from("bill_payments").select("*").eq("bill_id", billId).eq("user_id", userId),
+    supabase
+      .from("cards")
+      .select("id, name, bank, close_date, due_date, date_overrides, close_day_next")
+      .eq("id", cardId)
+      .eq("user_id", userId)
+      .maybeSingle(),
+  ]);
+  if (!bill) return { success: false, error: "No existe el servicio" };
+  if (!card) return { success: false, error: "No existe la tarjeta" };
+
+  const { amount } = billAmountForMonth(bill, (payments ?? []) as BillPaymentRow[], month);
+  if (amount == null || !(amount > 0)) {
+    return { success: false, error: "Cargá el monto del servicio para pagarlo con tarjeta" };
+  }
+  let exchangeRate: number | null = null;
+  if (bill.currency === "USD") {
+    const global = await getGlobalExchangeRate();
+    if (!global) {
+      return { success: false, error: "Para cargar un consumo en dólares falta el tipo de cambio global" };
+    }
+    exchangeRate = global.rate;
+  }
+
+  const today = formatDate(nowInArgentina(), "yyyy-MM-dd");
+  // Compra del día de cierre: lo que diga la tarjeta (si no, null).
+  const nextPeriod = getCloseDayChoice(card, parseLocalDate(today)) ? (card.close_day_next ?? false) : null;
+  const created = await createExpense({
+    card_id: card.id,
+    category_id: bill.category_id ?? null,
+    description: bill.name,
+    total_amount: amount,
+    installments: 1,
+    installment_amount: amount,
+    recurring: false,
+    expense_date: today,
+    currency: bill.currency,
+    exchange_rate: exchangeRate,
+    notes: null,
+    next_period: nextPeriod,
+    tags: [],
+  });
+  let expenseId: string;
+  let isNew = true;
+  if (created.success && created.id) {
+    expenseId = created.id;
+  } else if ("duplicate" in created && created.duplicate) {
+    expenseId = created.duplicate.id;
+    isNew = false;
+  } else {
+    return { success: false, error: (!created.success && created.error) || "No se pudo cargar el consumo" };
+  }
+
+  // Vínculo: pagado mientras exista el consumo (paid_date en null).
+  const base = { user_id: userId, bill_id: billId, month, amount };
+  let { error } = await supabase
+    .from("bill_payments")
+    .upsert({ ...base, paid_date: null, expense_id: expenseId }, { onConflict: "bill_id,month" });
+  if (error && /expense_id/.test(error.message)) {
+    // Sin la migración 0036: queda pagado a mano.
+    ({ error } = await supabase
+      .from("bill_payments")
+      .upsert({ ...base, paid_date: today }, { onConflict: "bill_id,month" }));
+  }
+  if (error) {
+    if (isNew) await supabase.from("expenses").delete().eq("id", expenseId).eq("user_id", userId);
+    return done(error);
+  }
+  done(null);
+  revalidatePath("/expenses");
+  revalidatePath(`/cards/${card.id}`);
+  return { success: true, message: `Consumo cargado en ${card.bank || card.name}` };
 }
 
 /**
