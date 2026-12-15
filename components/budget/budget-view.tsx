@@ -769,7 +769,7 @@ export function BudgetView({
       <MovementSheet
         key={
           movementEditing == null
-            ? "none"
+            ? "movement-none"
             : movementEditing.mode === "line"
               ? `line-${movementEditing.row.line.id}`
               : movementEditing.mode === "income"
@@ -786,7 +786,7 @@ export function BudgetView({
       />
 
       <AdjustSheet
-        key={adjusting?.id ?? "none"}
+        key={adjusting ? `adjust-${adjusting.id}` : "adjust-none"}
         fund={adjusting}
         current={adjusting ? (currentBalances[adjusting.id] ?? 0) : 0}
         pending={moving}

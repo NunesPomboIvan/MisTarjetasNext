@@ -356,7 +356,7 @@ export function InvestmentsView({
       />
 
       <ContributeSheet
-        key={contributing?.id ?? "none"}
+        key={contributing ? `contribute-${contributing.id}` : "contribute-none"}
         investment={contributing}
         funds={funds}
         today={today}
