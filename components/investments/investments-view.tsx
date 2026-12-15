@@ -226,7 +226,7 @@ export function InvestmentsView({
           className="text-foreground"
           centsClassName="text-muted-foreground"
         />
-        <div className="my-3 h-px bg-border/70" />
+        <div className="my-2.5 h-px bg-border/70" />
         <TotalRow
           badge="US$"
           badgeColor="#0C7A67"
@@ -607,16 +607,16 @@ function TotalRow({
     <div className="flex items-center gap-3">
       <span
         className={cn(
-          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full font-bold text-white",
-          badge.length > 1 ? "text-[11px]" : "text-[16px]"
+          "flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full font-bold text-white",
+          badge.length > 1 ? "text-[10px]" : "text-[15px]"
         )}
         style={{ background: badgeColor }}
       >
         {badge}
       </span>
       <p className={cn("min-w-0 font-display font-bold leading-none tracking-tight tabular-nums", className)}>
-        <span className="text-[26px]">{int}</span>
-        <span className={cn("text-[18px]", centsClassName)}>{cents}</span>
+        <span className="text-[22px]">{int}</span>
+        <span className={cn("text-[15px]", centsClassName)}>{cents}</span>
       </p>
     </div>
   );
