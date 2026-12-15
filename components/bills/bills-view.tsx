@@ -49,6 +49,7 @@ import type { PeriodDetailCard, PeriodDetailLoan } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import { CategorySelect } from "@/components/shared/category-select";
+import { useFundPicker } from "@/components/budget/fund-picker";
 import type { Bill, Category, Currency } from "@/lib/supabase/database.types";
 
 export interface MonthDues {
@@ -103,7 +104,8 @@ interface DueItem {
   bill?: Bill;
   /** Servicios: el del mes que se ve (monto y de dónde sale). */
   occurrence?: BillOccurrence;
-  toggle?: (paid: boolean) => Promise<{ success: boolean; error?: string }>;
+  /** fundId: el lugar desde donde se pagó (dinero disponible), si se eligió. */
+  toggle?: (paid: boolean, fundId?: string | null) => Promise<{ success: boolean; error?: string }>;
   /** Pagado por un consumo cargado: no se destilda a mano (se avisa por qué). */
   locked?: string;
 }
@@ -144,9 +146,11 @@ function groupLoans(loans: PeriodDetailLoan[], month: string): DueItem[] {
       paidDate: null,
       accent: first.accent,
       href: single ? `/prestamos/${first.loanId}` : `/periodos/${month}`,
-      toggle: async (paid) => {
+      toggle: async (paid, fundId) => {
         const results = await Promise.all(
-          ls.filter((l) => (l.status === "paid") !== paid).map((l) => toggleInstallmentPaid(l.installmentId, paid))
+          ls
+            .filter((l) => (l.status === "paid") !== paid)
+            .map((l) => toggleInstallmentPaid(l.installmentId, paid, fundId))
         );
         return results.find((r) => !r.success) ?? { success: true };
       },
@@ -236,7 +240,7 @@ export function BillsView({
     bill: o.bill,
     occurrence: o,
     // Lo que se paga queda como "el último pagado" para los meses siguientes.
-    toggle: (paid) => setBillPaid(o.bill.id, month, paid, o.amount),
+    toggle: (paid, fundId) => setBillPaid(o.bill.id, month, paid, o.amount, fundId),
     locked: o.linkedExpense
       ? `Lo paga el consumo "${o.linkedExpense.description}". Si lo borrás, vuelve a "No pagado".`
       : undefined,
@@ -262,7 +266,8 @@ export function BillsView({
         paidDate: null,
         accent: c.accent,
         href: `/cards/${c.cardId}`,
-        toggle: (paid) => toggleCardPeriodPaid(c.cardId, c.periodKey, paid),
+        toggle: (paid, fundId) =>
+          toggleCardPeriodPaid(c.cardId, c.periodKey, paid, fundId ? { fundId, amount: c.amount } : null),
       })
     ),
     ...groupLoans(monthDues.loans, month),
@@ -394,18 +399,30 @@ function dueLabel(dueDateKey: string, today: string): { text: string; overdue: b
 function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit: () => void }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const { pick, picker } = useFundPicker();
 
-  function toggle() {
+  async function toggle() {
     if (item.locked) {
       toast.info(item.locked);
       return;
     }
     if (!item.toggle) return;
     const run = item.toggle;
+    // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    let fundId: string | null = null;
+    if (!item.paid) {
+      const picked = await pick({
+        kind: "payment",
+        description:
+          item.amount != null ? `${item.name} · ${formatCurrency(item.amount, item.currency)}` : item.name,
+      });
+      if (picked === undefined) return;
+      fundId = picked;
+    }
     startTransition(async () => {
-      const r = await run(!item.paid);
+      const r = await run(!item.paid, fundId);
       if (!r.success) toast.error(r.error ?? "No se pudo guardar");
-      else router.refresh();
+      router.refresh();
     });
   }
 
@@ -499,6 +516,7 @@ function DueRow({ item, today, onEdit }: { item: DueItem; today: string; onEdit:
           {body}
         </button>
       )}
+      {picker}
     </div>
   );
 }

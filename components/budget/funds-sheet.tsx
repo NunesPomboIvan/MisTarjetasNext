@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Banknote, Building2, Loader2, Plus, Smartphone, Trash2 } from "lucide-react";
+import { Banknote, Building2, ChevronRight, Loader2, Plus, Smartphone, Trash2 } from "lucide-react";
 import { createFund, deleteFund, setFundBalances, setFundInBudget } from "@/actions/funds";
 import {
   AlertDialog,
@@ -30,7 +30,13 @@ import {
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { countsForMonth, FUND_KINDS, type FundKind } from "@/lib/budget/funds";
-import type { BudgetFund, Currency } from "@/lib/supabase/database.types";
+import { MOVEMENT_KIND_LABEL, signedAmount, type FundBalance } from "@/lib/budget/movements";
+import type { BudgetFund, Currency, FundMovement } from "@/lib/supabase/database.types";
+
+/** Movimiento del historial de un lugar. */
+type HistoryMovement = Pick<FundMovement, "id" | "date" | "month" | "kind" | "amount" | "note"> & {
+  label: string | null;
+};
 
 export const FUND_ICON: Record<FundKind, typeof Building2> = {
   bank: Building2,
@@ -101,12 +107,21 @@ export function FundIconRow({
 const monthLabelOf = (key: string) =>
   capitalize(formatDate(parseLocalDate(`${key}-01`), "MMMM yyyy"));
 
-/** Un lugar por dentro: sus saldos mes a mes (los cargados). */
-export function FundDetailSheet({
+/**
+ * Un lugar por dentro: el saldo de hoy, el historial de movimientos (por
+ * mes, el más reciente primero) y los saldos cargados mes a mes.
+ */
+export function FundDetailSheet<M extends HistoryMovement>({
   fund,
   balances,
   month,
+  movements,
+  balance,
+  balanceLabel,
   onLoad,
+  onAdjust,
+  onAddIncome,
+  onEditMovement,
   onClose,
 }: {
   fund: BudgetFund | null;
@@ -114,12 +129,27 @@ export function FundDetailSheet({
   balances: { month: string; amount: number }[];
   /** Mes que se está viendo en el presupuesto. */
   month: string;
+  /** Movimientos del lugar (todos los meses). null sin la migración 0034. */
+  movements?: M[] | null;
+  /** Saldo del lugar en el mes que se ve. */
+  balance?: FundBalance | null;
+  /** "Saldo hoy" / "Saldo al cierre" (null en meses futuros). */
+  balanceLabel?: string | null;
   /** Abre la carga de saldos del mes. */
   onLoad: () => void;
+  onAdjust?: () => void;
+  onAddIncome?: () => void;
+  onEditMovement?: (m: M) => void;
   onClose: () => void;
 }) {
   const rows = [...balances].sort((a, b) => b.month.localeCompare(a.month));
   const Icon = fund ? FUND_ICON[fund.kind] : Building2;
+  const byMonth = new Map<string, M[]>();
+  for (const m of [...(movements ?? [])].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)
+  )) {
+    byMonth.set(m.month, [...(byMonth.get(m.month) ?? []), m]);
+  }
   return (
     <Sheet open={fund != null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent
@@ -145,27 +175,105 @@ export function FundDetailSheet({
               </SheetDescription>
             </SheetHeader>
             <div className="space-y-4 px-4 pb-4">
-              {rows.length === 0 ? (
-                <p className="text-[13px] text-muted-foreground">Todavía no le cargaste ningún saldo.</p>
-              ) : (
-                <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
-                  {rows.map((b) => (
-                    <div key={b.month} className="flex items-center justify-between gap-3 px-4 py-3">
-                      <span
-                        className={cn(
-                          "text-[14px]",
-                          b.month === month ? "font-semibold text-foreground" : "text-muted-foreground"
-                        )}
-                      >
-                        {monthLabelOf(b.month)}
-                      </span>
-                      <span className="text-[14px] font-semibold tabular-nums text-foreground">
-                        {formatCurrency(b.amount, fund.currency)}
-                      </span>
-                    </div>
-                  ))}
+              {movements != null && balance && balanceLabel && (
+                <div className="rounded-[20px] border border-border bg-card px-4 py-3">
+                  <p className="text-[12px] font-medium text-muted-foreground">{balanceLabel}</p>
+                  <p className="mt-0.5 font-display text-[24px] font-bold leading-tight tabular-nums text-foreground">
+                    {formatCurrency(balance.current, fund.currency)}
+                  </p>
+                  <p className="mt-0.5 text-[12px] text-muted-foreground">
+                    Arrancó {monthLabelOf(month)} con {formatCurrency(balance.opening, fund.currency)}
+                    {balance.source === "real" ? " (cargado)" : balance.source === "carry" ? " (calculado)" : ""}
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <Button variant="outline" className="h-9" onClick={onAdjust}>
+                      Ajustar saldo
+                    </Button>
+                    <Button variant="outline" className="h-9" onClick={onAddIncome}>
+                      Agregar ingreso
+                    </Button>
+                  </div>
                 </div>
               )}
+
+              {movements != null && (
+                <div className="space-y-2">
+                  <h3 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                    Movimientos
+                  </h3>
+                  {byMonth.size === 0 ? (
+                    <p className="text-[13px] text-muted-foreground">
+                      Todavía no hay pagos ni cobros registrados en este lugar.
+                    </p>
+                  ) : (
+                    [...byMonth.entries()].map(([m, list]) => (
+                      <div key={m} className="space-y-1.5">
+                        <p className="px-1 text-[12px] font-semibold text-muted-foreground">{monthLabelOf(m)}</p>
+                        <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+                          {list.map((mv) => {
+                            const v = signedAmount(mv);
+                            return (
+                              <button
+                                key={mv.id}
+                                type="button"
+                                onClick={() => onEditMovement?.(mv)}
+                                className="flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-[13.5px] font-medium text-foreground">
+                                    {mv.label ?? MOVEMENT_KIND_LABEL[mv.kind]}
+                                  </span>
+                                  <span className="block truncate text-[11.5px] text-muted-foreground">
+                                    {[
+                                      formatDate(parseLocalDate(mv.date), "dd/MM"),
+                                      mv.label ? MOVEMENT_KIND_LABEL[mv.kind] : null,
+                                      mv.note,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </span>
+                                </span>
+                                <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-foreground">
+                                  {v < 0 ? "− " : "+ "}
+                                  {formatCurrency(Math.abs(v), fund.currency)}
+                                </span>
+                                <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <h3 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                  Saldos de arranque
+                </h3>
+                {rows.length === 0 ? (
+                  <p className="text-[13px] text-muted-foreground">Todavía no le cargaste ningún saldo.</p>
+                ) : (
+                  <div className="overflow-hidden rounded-[20px] border border-border bg-card [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border">
+                    {rows.map((b) => (
+                      <div key={b.month} className="flex items-center justify-between gap-3 px-4 py-3">
+                        <span
+                          className={cn(
+                            "text-[14px]",
+                            b.month === month ? "font-semibold text-foreground" : "text-muted-foreground"
+                          )}
+                        >
+                          {monthLabelOf(b.month)}
+                        </span>
+                        <span className="text-[14px] font-semibold tabular-nums text-foreground">
+                          {formatCurrency(b.amount, fund.currency)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <Button className="btn-glass-primary h-10 w-full" onClick={onLoad}>
                 Cargar saldos de {monthLabelOf(month)}
               </Button>
@@ -188,12 +296,20 @@ export function FundsSheet({
   funds,
   balances,
   latest,
+  currentBalances,
+  balanceLabel,
+  movementCounts = {},
   onRemoved,
   onClose,
 }: {
   open: boolean;
   month: string;
   monthLabel: string;
+  /** Saldo de hoy de cada lugar (con sus movimientos). */
+  currentBalances?: Record<string, number>;
+  balanceLabel?: string;
+  /** Cuántos movimientos tiene cada lugar: para el aviso al eliminar. */
+  movementCounts?: Record<string, number>;
   /** Los lugares activos (sin archivar) del titular. */
   funds: BudgetFund[];
   /** Saldos cargados en este mes: fund_id → monto. */
@@ -226,6 +342,9 @@ export function FundsSheet({
             funds={funds}
             balances={balances}
             latest={latest}
+            currentBalances={currentBalances}
+            balanceLabel={balanceLabel}
+            movementCounts={movementCounts}
             onRemoved={onRemoved}
             onClose={onClose}
           />
@@ -241,6 +360,9 @@ function FundsForm({
   funds,
   balances,
   latest,
+  currentBalances,
+  balanceLabel,
+  movementCounts,
   onRemoved,
   onClose,
 }: {
@@ -249,6 +371,9 @@ function FundsForm({
   funds: BudgetFund[];
   balances: Record<string, number>;
   latest: Record<string, number>;
+  currentBalances?: Record<string, number>;
+  balanceLabel?: string;
+  movementCounts: Record<string, number>;
   onRemoved: (id: string) => void;
   onClose: () => void;
 }) {
@@ -295,7 +420,7 @@ function FundsForm({
   const balanceOf = (f: BudgetFund) => amounts[f.id] ?? latest[f.id] ?? 0;
 
   function remove(f: BudgetFund) {
-    if (balanceOf(f) !== 0) {
+    if (balanceOf(f) !== 0 || (movementCounts[f.id] ?? 0) > 0) {
       setConfirming(f);
       return;
     }
@@ -362,6 +487,14 @@ function FundsForm({
                   onChange={(v) => setAmounts((a) => ({ ...a, [f.id]: v }))}
                   prefix={f.currency === "USD" ? "US$" : "$"}
                 />
+                {currentBalances?.[f.id] != null && balanceLabel && (
+                  <p className="text-[12px] text-muted-foreground">
+                    {balanceLabel}:{" "}
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {formatCurrency(currentBalances[f.id], f.currency)}
+                    </span>
+                  </p>
+                )}
                 <InBudgetSwitch
                   checked={countsForMonth(f)}
                   disabled={pending}
@@ -444,9 +577,20 @@ function FundsForm({
           <AlertDialogHeader>
             <AlertDialogTitle>¿Eliminar {confirming?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Este banco tiene{" "}
-              {confirming && formatCurrency(balanceOf(confirming), confirming.currency)} disponibles. Si
-              lo eliminás, ese dinero se descuenta de tu saldo.
+              {confirming && balanceOf(confirming) !== 0 && (
+                <>
+                  Este lugar tiene {formatCurrency(balanceOf(confirming), confirming.currency)} disponibles.
+                  Si lo eliminás, ese dinero se descuenta de tu saldo.{" "}
+                </>
+              )}
+              {confirming && (movementCounts[confirming.id] ?? 0) > 0 && (
+                <>
+                  {movementCounts[confirming.id] === 1
+                    ? "También se borra su único movimiento"
+                    : `También se borran sus ${movementCounts[confirming.id]} movimientos`}{" "}
+                  (pagos, cobros y ajustes).
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

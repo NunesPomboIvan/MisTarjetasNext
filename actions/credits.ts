@@ -10,6 +10,8 @@ import { addMonthsToKey, getPeriodByKey, getPeriodForDate, parseLocalDate } from
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { resolveTitulares } from "@/lib/titulares/server";
+import { deleteLinkedMovements, recordLinkedMovement } from "@/lib/budget/movements-server";
+import type { MovementLink } from "@/lib/budget/movements";
 import type { Currency } from "@/lib/supabase/database.types";
 
 export type CreditResult = { success: true } | { success: false; error: string };
@@ -329,19 +331,63 @@ function monthDiff(from: string, to: string): number {
   return (ty - fy) * 12 + (tm - fm);
 }
 
-export async function setCreditCollected(id: string, collected: boolean): Promise<CreditResult> {
+/**
+ * Marca un crédito (o una deuda) como cobrado / pagado. Con `fundId` registra
+ * en qué lugar entró (o de cuál salió) la plata; al desmarcar se borra.
+ */
+export async function setCreditCollected(
+  id: string,
+  collected: boolean,
+  fundId?: string | null
+): Promise<CreditResult> {
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
+  const date = formatDate(nowInArgentina(), "yyyy-MM-dd");
   const { error } = await supabase
     .from("credits")
-    .update({
-      collected,
-      collected_date: collected ? formatDate(nowInArgentina(), "yyyy-MM-dd") : null,
-    })
+    .update({ collected, collected_date: collected ? date : null })
     .eq("id", id)
     .eq("user_id", userId);
-  return done(error);
+  if (error) return done(error);
+  return creditMovement(supabase, userId, { type: "credit", creditId: id, month: null }, collected, date, fundId);
+}
+
+/** Crea o borra el movimiento de un crédito cobrado / deuda pagada. */
+async function creditMovement(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  link: Extract<MovementLink, { type: "credit" }>,
+  collected: boolean,
+  date: string,
+  fundId?: string | null
+): Promise<CreditResult> {
+  if (!collected) {
+    await deleteLinkedMovements(supabase, userId, link);
+    return done(null);
+  }
+  if (!fundId) return done(null);
+  const { data: credit } = await supabase
+    .from("credits")
+    .select("amount, currency, kind")
+    .eq("id", link.creditId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  const movementError = credit
+    ? await recordLinkedMovement(supabase, userId, {
+        fundId,
+        date,
+        // Sin la migración 0020 no viene kind: es crédito.
+        kind: credit.kind === "debt" ? "payment" : "income",
+        amount: Number(credit.amount),
+        currency: credit.currency,
+        link,
+      })
+    : "crédito no encontrado";
+  done(null);
+  return movementError
+    ? { success: false, error: `Quedó marcado, pero no se registró el movimiento: ${movementError}` }
+    : { success: true };
 }
 
 /** Borra un crédito, o todas sus cuotas si `wholeGroup`. */
@@ -374,12 +420,14 @@ export async function deleteCredit(id: string, wholeGroup = false): Promise<Cred
 export async function setCreditMonthCollected(
   creditId: string,
   month: string,
-  collected: boolean
+  collected: boolean,
+  fundId?: string | null
 ): Promise<CreditResult> {
   if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
+  const link = { type: "credit" as const, creditId, month };
   if (!collected) {
     const { error } = await supabase
       .from("credit_payments")
@@ -387,19 +435,17 @@ export async function setCreditMonthCollected(
       .eq("credit_id", creditId)
       .eq("month", month)
       .eq("user_id", userId);
-    return done(error);
+    if (error) return done(error);
+    return creditMovement(supabase, userId, link, false, "");
   }
 
+  const date = formatDate(nowInArgentina(), "yyyy-MM-dd");
   const { error } = await supabase.from("credit_payments").upsert(
-    {
-      user_id: userId,
-      credit_id: creditId,
-      month,
-      collected_date: formatDate(nowInArgentina(), "yyyy-MM-dd"),
-    },
+    { user_id: userId, credit_id: creditId, month, collected_date: date },
     { onConflict: "credit_id,month" }
   );
-  return done(error);
+  if (error) return done(error);
+  return creditMovement(supabase, userId, link, true, date, fundId);
 }
 
 /**

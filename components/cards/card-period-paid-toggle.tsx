@@ -17,6 +17,7 @@ import {
 import { toggleCardPeriodPaid } from "@/actions/cards";
 import { cn, formatDate } from "@/lib/utils";
 import { parseLocalDate } from "@/lib/periods/calculate";
+import { useFundPicker } from "@/components/budget/fund-picker";
 
 interface CardPeriodPaidToggleProps {
   cardId: string;
@@ -25,6 +26,8 @@ interface CardPeriodPaidToggleProps {
   paidDate: string | null;
   /** "onColor": chip translúcido para fondos de color (gradiente de la tarjeta). Default "neutral". */
   tone?: "neutral" | "onColor";
+  /** Total del resumen en pesos: con él se puede elegir desde dónde se pagó. */
+  amount?: number;
 }
 
 /** Vibración liviana al togglear (no-op donde no está soportado). */
@@ -48,16 +51,27 @@ export function CardPeriodPaidToggle({
   paid,
   paidDate,
   tone = "neutral",
+  amount,
 }: CardPeriodPaidToggleProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  function apply(next: boolean) {
+  const { pick, picker } = useFundPicker();
+
+  async function apply(next: boolean) {
+    // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    let fundId: string | null = null;
+    if (next && amount != null && amount > 0) {
+      const picked = await pick({ kind: "payment" });
+      if (picked === undefined) return;
+      fundId = picked;
+    }
     startTransition(async () => {
-      const res = await toggleCardPeriodPaid(cardId, periodKey, next);
+      const res = await toggleCardPeriodPaid(cardId, periodKey, next, fundId ? { fundId, amount: amount! } : null);
       if (!res.success) {
         toast.error(res.error);
+        router.refresh();
         return;
       }
       toast.success(next ? "Período marcado como pagado" : "Período marcado como no pagado");
@@ -126,6 +140,7 @@ export function CardPeriodPaidToggle({
         <span>{paid ? "Pagado" : "Pendiente de pago"}</span>
       </button>
 
+      {picker}
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

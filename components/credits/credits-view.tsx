@@ -17,6 +17,7 @@ import {
   type CreditInput,
 } from "@/actions/credits";
 import { AmountInput } from "@/components/expenses/amount-input";
+import { useFundPicker } from "@/components/budget/fund-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -701,14 +702,27 @@ function CreditRow({
   const [pending, startTransition] = useTransition();
   const c = occ.credit;
 
-  function toggle() {
+  const { pick, picker } = useFundPicker();
+
+  async function toggle() {
+    // Al cobrar (o pagar una deuda): en qué lugar entró / de cuál salió la
+    // plata (opcional). Cerrar = no se marca.
+    let fundId: string | null = null;
+    if (!occ.collected) {
+      const picked = await pick({
+        kind: c.kind === "debt" ? "payment" : "income",
+        description: `${c.debtor.trim()} · ${formatCurrency(Number(c.amount), c.currency)}`,
+      });
+      if (picked === undefined) return;
+      fundId = picked;
+    }
     startTransition(async () => {
       // Mensual: se marca ese mes; único / cuota: el crédito.
       const r = c.recurring
-        ? await setCreditMonthCollected(c.id, occ.month, !occ.collected)
-        : await setCreditCollected(c.id, !occ.collected);
+        ? await setCreditMonthCollected(c.id, occ.month, !occ.collected, fundId)
+        : await setCreditCollected(c.id, !occ.collected, fundId);
       if (!r.success) toast.error(r.error);
-      else router.refresh();
+      router.refresh();
     });
   }
 
@@ -735,6 +749,7 @@ function CreditRow({
 
   return (
     <div className={cn("flex items-center gap-3 pr-4", compact ? "pl-4" : "pl-3")}>
+      {picker}
       <button
         type="button"
         onClick={toggle}

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { toggleCardPeriodPaid } from "@/actions/cards";
 import { toggleInstallmentPaid } from "@/actions/loans";
 import { cn } from "@/lib/utils";
+import { useFundPicker } from "@/components/budget/fund-picker";
 import type { PeriodItemStatus } from "@/lib/vencimientos";
 
 const STYLES: Record<PeriodItemStatus, string> = {
@@ -22,7 +23,14 @@ const LABELS: Record<PeriodItemStatus, string> = {
 };
 
 type Props =
-  | { kind: "card"; cardId: string; periodKey: string; status: PeriodItemStatus }
+  | {
+      kind: "card";
+      cardId: string;
+      periodKey: string;
+      status: PeriodItemStatus;
+      /** Total del resumen: el monto del movimiento si se elige desde dónde se pagó. */
+      amount?: number;
+    }
   | { kind: "loan"; installmentId: string; status: PeriodItemStatus };
 
 /**
@@ -35,15 +43,29 @@ export function PeriodPaidToggle(props: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const paid = status === "paid";
+  const { pick, picker } = useFundPicker();
 
-  function toggle() {
+  async function toggle() {
+    // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    let fundId: string | null = null;
+    if (!paid && (props.kind === "loan" || (props.amount ?? 0) > 0)) {
+      const picked = await pick({ kind: "payment" });
+      if (picked === undefined) return;
+      fundId = picked;
+    }
     startTransition(async () => {
       const res =
         props.kind === "card"
-          ? await toggleCardPeriodPaid(props.cardId, props.periodKey, !paid)
-          : await toggleInstallmentPaid(props.installmentId, !paid);
+          ? await toggleCardPeriodPaid(
+              props.cardId,
+              props.periodKey,
+              !paid,
+              fundId ? { fundId, amount: props.amount ?? 0 } : null
+            )
+          : await toggleInstallmentPaid(props.installmentId, !paid, fundId);
       if (!res.success) {
         toast.error(res.error);
+        router.refresh();
         return;
       }
       toast.success(paid ? "Marcado como pendiente" : "Marcado como pagado");
@@ -52,6 +74,8 @@ export function PeriodPaidToggle(props: Props) {
   }
 
   return (
+    <>
+    {picker}
     <button
       type="button"
       onClick={toggle}
@@ -70,5 +94,6 @@ export function PeriodPaidToggle(props: Props) {
       ) : null}
       {isPending ? "Guardando…" : LABELS[status]}
     </button>
+    </>
   );
 }

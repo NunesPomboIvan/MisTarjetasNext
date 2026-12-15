@@ -5,6 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import type { Currency } from "@/lib/supabase/database.types";
+import {
+  deleteLinkedMovements,
+  recordLinkedMovement,
+  updateLinkedMovements,
+} from "@/lib/budget/movements-server";
 
 export type BillResult = { success: true } | { success: false; error: string };
 
@@ -171,19 +176,26 @@ function shiftMonth(key: string, delta: number): string {
  * Marca (o desmarca) como pagado el vencimiento de un mes. `amount` = lo que
  * se pagó (el monto que se veía ese mes): pasa a ser "el último pagado".
  * Al desmarcar queda el monto del mes (sin fecha de pago).
+ *
+ * `fundId`: el lugar desde donde se pagó (dinero disponible). Crea el
+ * movimiento con la fecha de pago; al desmarcar se borra.
  */
 export async function setBillPaid(
   billId: string,
   month: string,
   paid: boolean,
-  amount?: number | null
+  amount?: number | null,
+  fundId?: string | null
 ): Promise<BillResult> {
   if (!isMonthKey(month)) return { success: false, error: "Mes inválido" };
   if (amount != null && !(amount >= 0)) return { success: false, error: "Monto inválido" };
   const { supabase, userId } = await getUserClient();
   if (!userId) return { success: false, error: "No autenticado" };
 
+  const link = { type: "bill" as const, billId, month };
   if (!paid) {
+    // Sin la migración 0034 no hay nada que borrar: no falla.
+    await deleteLinkedMovements(supabase, userId, link);
     const { error } = await supabase
       .from("bill_payments")
       .update({ paid_date: null })
@@ -202,17 +214,42 @@ export async function setBillPaid(
     return done(delError);
   }
 
+  const paidDate = formatDate(nowInArgentina(), "yyyy-MM-dd");
   const { error } = await supabase.from("bill_payments").upsert(
     {
       user_id: userId,
       bill_id: billId,
       month,
-      paid_date: formatDate(nowInArgentina(), "yyyy-MM-dd"),
+      paid_date: paidDate,
       ...(amount != null ? { amount } : {}),
     },
     { onConflict: "bill_id,month" }
   );
-  return done(error);
+  if (error || !fundId) return done(error);
+
+  const { data: bill } = await supabase
+    .from("bills")
+    .select("amount, currency")
+    .eq("id", billId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  const value = amount ?? (bill?.amount != null ? Number(bill.amount) : null);
+  if (!bill || value == null || !(value > 0)) {
+    done(null);
+    return { success: false, error: "Quedó pagado, pero sin monto no se pudo registrar de dónde salió" };
+  }
+  const movementError = await recordLinkedMovement(supabase, userId, {
+    fundId,
+    date: paidDate,
+    kind: "payment",
+    amount: value,
+    currency: bill.currency,
+    link,
+  });
+  done(null);
+  return movementError
+    ? { success: false, error: `Quedó pagado, pero no se registró el movimiento: ${movementError}` }
+    : { success: true };
 }
 
 /**
@@ -251,5 +288,17 @@ export async function setBillAmount(
   const { error } = await supabase
     .from("bill_payments")
     .upsert({ user_id: userId, bill_id: billId, month, amount }, { onConflict: "bill_id,month" });
+  if (!error && amount > 0) {
+    // Ya pagado desde un lugar: el movimiento pasa a tener el monto nuevo.
+    const { data: bill } = await supabase
+      .from("bills")
+      .select("currency")
+      .eq("id", billId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (bill) {
+      await updateLinkedMovements(supabase, userId, { type: "bill", billId, month }, { amount, currency: bill.currency });
+    }
+  }
   return done(error);
 }

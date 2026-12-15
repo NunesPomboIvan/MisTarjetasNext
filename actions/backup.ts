@@ -13,6 +13,8 @@ export interface BackupData {
   categories: unknown[];
   expenses: unknown[];
   budgets: unknown[];
+  /** Movimientos del dinero disponible (migración 0034). Opcional: backups viejos no lo traen. */
+  fund_movements?: unknown[];
 }
 
 /** Exporta todos los datos del usuario como JSON */
@@ -21,11 +23,13 @@ export async function exportData(): Promise<{ success: true; data: BackupData } 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "No autenticado" };
 
-  const [cards, categories, expenses, budgets] = await Promise.all([
+  const [cards, categories, expenses, budgets, fundMovements] = await Promise.all([
     supabase.from("cards").select("*").eq("user_id", user.id).order("created_at"),
     supabase.from("categories").select("*").eq("user_id", user.id).order("name"),
     supabase.from("expenses").select("*").eq("user_id", user.id).order("expense_date"),
     supabase.from("budgets").select("*").eq("user_id", user.id),
+    // Sin la migración 0034 no existe: el backup sale sin movimientos.
+    supabase.from("budget_fund_movements").select("*").eq("user_id", user.id).order("date"),
   ]);
 
   if (cards.error || categories.error || expenses.error || budgets.error) {
@@ -41,6 +45,7 @@ export async function exportData(): Promise<{ success: true; data: BackupData } 
       categories: categories.data ?? [],
       expenses: expenses.data ?? [],
       budgets: budgets.data ?? [],
+      fund_movements: fundMovements.error ? [] : (fundMovements.data ?? []),
     },
   };
 }
@@ -439,6 +444,18 @@ export async function importData(backup: BackupData): Promise<ActionResult> {
         user_id: user.id,
       }));
       await supabase.from("expenses").upsert(exps as never, { onConflict: "id", ignoreDuplicates: false });
+    }
+
+    // Movimientos del dinero disponible: sólo si sus lugares siguen existiendo
+    // (si no, la FK los rechaza y se saltean sin cortar la importación).
+    if (backup.fund_movements?.length) {
+      const movs = (backup.fund_movements as Array<Record<string, unknown>>).map((m) => ({
+        ...m,
+        user_id: user.id,
+      }));
+      await supabase
+        .from("budget_fund_movements")
+        .upsert(movs as never, { onConflict: "id", ignoreDuplicates: false });
     }
 
     return { success: true };

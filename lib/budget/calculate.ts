@@ -31,7 +31,12 @@ export interface BudgetRow {
    */
   envelope?: {
     budget: number;
+    /** Lo gastado: con tarjeta + lo pagado desde un lugar del dinero disponible. */
     spent: number;
+    /** Sólo lo gastado con tarjeta (es lo único que resta del disponible). */
+    cardSpent: number;
+    /** Lo pagado desde un lugar (movimientos del mes). */
+    paid: number;
     remaining: number;
     /** Vencimientos sin consumo cargado: todavía no suman, pero van a venir. */
     planned: number;
@@ -73,6 +78,12 @@ interface BudgetParams {
   categorySpend?: Record<string, CategorySpend>;
   /** Dinero disponible al empezar el mes (en pesos): se suma al disponible. */
   opening?: number;
+  /**
+   * Lo pagado desde un lugar en cada renglón (line_id → monto en su moneda).
+   * Sólo se ve en el envelope (suma a lo gastado): no cambia el disponible,
+   * que sigue siendo planificado.
+   */
+  paidByLine?: Record<string, number>;
 }
 
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
@@ -90,6 +101,7 @@ export function computeBudget({
   rate,
   categorySpend = {},
   opening = 0,
+  paidByLine = {},
 }: BudgetParams): BudgetSummary {
   const rows = [...lines]
     .filter((l) => !l.archived)
@@ -100,17 +112,28 @@ export function computeBudget({
       // Gasto en pesos conectado a categorías: lo gastado le va restando.
       if (lineCategoryIds(line).length > 0 && line.kind === "expense" && line.currency === "ARS") {
         const spend = lineSpend(line, categorySpend);
-        const spent = spend.inCards;
+        const cardSpent = spend.inCards;
+        const paid = paidByLine[line.id] ?? 0;
+        const spent = cardSpent + paid;
         const plannedBills = spend.planned.reduce((s, p) => s + p.amount, 0);
         // Lo que falta gastar. Lo de tarjeta ya está en "Tarjetas y
-        // préstamos": no se cuenta dos veces.
-        const amount = Math.max(planned - spent, 0);
+        // préstamos": no se cuenta dos veces. Lo pagado desde un lugar es
+        // parte de lo planificado: suma a lo gastado, pero no cambia lo que
+        // resta del disponible.
+        const amount = Math.max(planned - cardSpent, 0);
         return {
           line,
           amount,
           ars: amount,
           custom,
-          envelope: { budget: planned, spent, remaining: planned - spent, planned: plannedBills },
+          envelope: {
+            budget: planned,
+            spent,
+            cardSpent,
+            paid,
+            remaining: planned - spent,
+            planned: plannedBills,
+          },
         };
       }
       return { line, amount: planned, ars: toArsAmount(planned, line.currency, rate), custom };

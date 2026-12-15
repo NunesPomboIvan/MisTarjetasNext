@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, Loader2, Lock, LockOpen, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { toggleInstallmentPaid, updateInstallment } from "@/actions/loans";
+import { useFundPicker } from "@/components/budget/fund-picker";
 import {
   setInstallmentRateOverride,
   clearInstallmentRateOverride,
@@ -55,11 +56,21 @@ export function InstallmentRow({
   const rate = installment.exchange_rate != null ? Number(installment.exchange_rate) : null;
   const rateCustom = !!installment.exchange_rate_custom;
 
-  function toggle() {
+  const { pick, picker } = useFundPicker();
+
+  async function toggle() {
+    // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    let fundId: string | null = null;
+    if (!paid) {
+      const picked = await pick({ kind: "payment", description: `Cuota ${installment.installment_number}/${total}` });
+      if (picked === undefined) return;
+      fundId = picked;
+    }
     startTransition(async () => {
-      const res = await toggleInstallmentPaid(installment.id, !paid);
+      const res = await toggleInstallmentPaid(installment.id, !paid, fundId);
       if (!res.success) {
         toast.error(res.error);
+        router.refresh();
         return;
       }
       router.refresh();
@@ -74,6 +85,7 @@ export function InstallmentRow({
 
   return (
     <>
+      {picker}
       <div
         className={cn(
           "flex items-center gap-3 rounded-[14px] border p-3 transition-colors",

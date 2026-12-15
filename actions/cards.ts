@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { formatDate, nowInArgentina } from "@/lib/utils";
+import { deleteLinkedMovements, recordLinkedMovement } from "@/lib/budget/movements-server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { cardSchema } from "@/lib/schemas/card";
 import type { CardFormData } from "@/lib/schemas/card";
@@ -200,16 +202,22 @@ export async function updateCardPeriod(
   return { success: true };
 }
 
-/** Marca un período de tarjeta como pagado o no pagado */
+/**
+ * Marca un período de tarjeta como pagado o no pagado. Con `fundId` (y el
+ * total del resumen en `amount`) registra de dónde salió la plata; al
+ * desmarcar, ese movimiento se borra.
+ */
 export async function toggleCardPeriodPaid(
   cardId: string,
   periodKey: string,
-  paid: boolean
+  paid: boolean,
+  from?: { fundId: string; amount: number } | null
 ): Promise<ActionResult> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "No autenticado" };
 
+  const paidDate = formatDate(nowInArgentina(), "yyyy-MM-dd");
   const { error } = await supabase
     .from("card_period_payments")
     .upsert(
@@ -218,15 +226,34 @@ export async function toggleCardPeriodPaid(
         card_id: cardId,
         period_key: periodKey,
         paid,
-        paid_date: paid ? new Date().toISOString().slice(0, 10) : null,
+        paid_date: paid ? paidDate : null,
       },
       { onConflict: "card_id,period_key" }
     );
 
   if (error) return { success: false, error: error.message };
 
+  const link = { type: "card" as const, cardId, periodKey };
+  let movementError: string | null = null;
+  if (!paid) await deleteLinkedMovements(supabase, user.id, link);
+  else if (from?.fundId) {
+    movementError =
+      from.amount > 0
+        ? await recordLinkedMovement(supabase, user.id, {
+            fundId: from.fundId,
+            date: paidDate,
+            kind: "payment",
+            amount: from.amount,
+            currency: "ARS",
+            link,
+          })
+        : "el resumen no tiene monto";
+  }
+
   revalidatePath("/", "layout");
-  return { success: true };
+  return movementError
+    ? { success: false, error: `Quedó pagado, pero no se registró el movimiento: ${movementError}` }
+    : { success: true };
 }
 
 /** Elimina una tarjeta y todos sus consumos (cascade) */

@@ -6,6 +6,12 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { loanSchema } from "@/lib/schemas/loan";
+import { formatDate, nowInArgentina } from "@/lib/utils";
+import {
+  deleteLinkedMovements,
+  recordLinkedMovement,
+  updateLinkedMovements,
+} from "@/lib/budget/movements-server";
 import type { LoanFormData } from "@/lib/schemas/loan";
 
 export type ActionResult =
@@ -184,25 +190,70 @@ export async function updateLoan(id: string, formData: LoanUpdateData): Promise<
   return { success: true, id };
 }
 
-/** Marca una cuota como pagada o no pagada */
+/**
+ * Marca una cuota como pagada o no pagada. Con `fundId` registra de dónde
+ * salió la plata (con la fecha de pago); al desmarcar se borra.
+ */
 export async function toggleInstallmentPaid(
   installmentId: string,
-  paid: boolean
+  paid: boolean,
+  fundId?: string | null
 ): Promise<ActionResult> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "No autenticado" };
 
+  const paidDate = formatDate(nowInArgentina(), "yyyy-MM-dd");
   const { error } = await supabase
     .from("loan_installments")
-    .update({ paid, paid_date: paid ? new Date().toISOString().slice(0, 10) : null })
+    .update({ paid, paid_date: paid ? paidDate : null })
     .eq("id", installmentId)
     .eq("user_id", user.id);
 
   if (error) return { success: false, error: error.message };
 
+  const link = { type: "loan" as const, installmentId };
+  let movementError: string | null = null;
+  if (!paid) await deleteLinkedMovements(supabase, user.id, link);
+  else if (fundId) {
+    const inst = await installmentWithCurrency(supabase, user.id, installmentId);
+    movementError = inst
+      ? await recordLinkedMovement(supabase, user.id, {
+          fundId,
+          date: paidDate,
+          kind: "payment",
+          amount: inst.amount,
+          currency: inst.currency,
+          link,
+        })
+      : "cuota no encontrada";
+  }
+
   revalidatePath("/", "layout");
-  return { success: true };
+  return movementError
+    ? { success: false, error: `Quedó pagada, pero no se registró el movimiento: ${movementError}` }
+    : { success: true };
+}
+
+/** Monto de una cuota y la moneda de su préstamo. */
+async function installmentWithCurrency(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  installmentId: string
+) {
+  const { data: inst } = await supabase
+    .from("loan_installments")
+    .select("amount, loan_id")
+    .eq("id", installmentId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (!inst) return null;
+  const { data: loan } = await supabase
+    .from("loans")
+    .select("currency")
+    .eq("id", inst.loan_id)
+    .maybeSingle();
+  return { amount: Number(inst.amount), currency: loan?.currency ?? ("ARS" as const) };
 }
 
 const installmentUpdateSchema = z.object({
@@ -246,6 +297,17 @@ export async function updateInstallment(
     .eq("user_id", user.id);
 
   if (error) return { success: false, error: error.message };
+
+  // Ya pagada desde un lugar: el movimiento pasa a tener el monto nuevo.
+  const withCurrency = await installmentWithCurrency(supabase, user.id, installmentId);
+  if (withCurrency) {
+    await updateLinkedMovements(
+      supabase,
+      user.id,
+      { type: "loan", installmentId },
+      { amount: parsed.data.amount, currency: withCurrency.currency }
+    );
+  }
 
   // El total del préstamo es la suma de sus cuotas: lo recalculamos acá porque
   // no hay trigger de DB que lo mantenga sincronizado.

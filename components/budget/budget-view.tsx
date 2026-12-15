@@ -1,9 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Undo2 } from "lucide-react";
+import {
+  adjustFundBalance,
+  createMovement,
+  deleteMovement,
+  updateMovement,
+} from "@/actions/movements";
+import { MovementSheet } from "@/components/budget/movement-sheet";
+import {
+  convertAmount,
+  defaultDateFor,
+  fundBalance,
+  lastUsedFundId,
+  lineDone,
+  lineMovementKind,
+  lineProgress,
+  type LineProgress,
+} from "@/lib/budget/movements";
 import {
   addBudgetEntry,
   setBudgetAmount,
@@ -58,9 +76,26 @@ import {
   FundIconRow,
   FundsSheet,
 } from "@/components/budget/funds-sheet";
-import type { BudgetFund, BudgetLine, Currency } from "@/lib/supabase/database.types";
+import type { BudgetFund, BudgetLine, Currency, FundMovement } from "@/lib/supabase/database.types";
 
 export type { BudgetCredit };
+
+/** Un movimiento del dinero disponible, con el nombre de lo que pagó o cobró. */
+export type BudgetMovement = Pick<
+  FundMovement,
+  "id" | "fund_id" | "date" | "month" | "kind" | "amount" | "line_id" | "note" | "created_at"
+> & {
+  /** Renglón, vencimiento, crédito o inversión vinculado. */
+  label: string | null;
+  /** Atado a un vencimiento o crédito (se crea / borra al marcarlo). */
+  linked: boolean;
+};
+
+type MovementEditing =
+  | { mode: "line"; row: BudgetRow; progress: LineProgress }
+  | { mode: "income"; fund: BudgetFund }
+  | { mode: "edit"; movement: BudgetMovement }
+  | null;
 
 type PersonGroup = PersonBalance;
 
@@ -90,6 +125,8 @@ interface BudgetViewProps {
   funds?: BudgetFund[] | null;
   /** Saldos reales cargados de esos lugares, de todos los meses. */
   fundBalances?: { fund_id: string; month: string; amount: number }[];
+  /** Movimientos de esos lugares (pagos, cobros, ajustes, aportes). null sin la migración 0034. */
+  movements?: BudgetMovement[] | null;
 }
 
 type Editing =
@@ -125,6 +162,7 @@ export function BudgetView({
   otherTitulares,
   funds = null,
   fundBalances = [],
+  movements = null,
 }: BudgetViewProps) {
   const server = useMemo<BudgetData>(
     () => ({
@@ -175,6 +213,7 @@ export function BudgetView({
   const peopleOf = () => [...new Set(credits.map((c) => c.debtor.trim()))];
   const [month, setMonth] = useState(initialMonth);
   const monthLabel = monthLabelOf(month);
+  const currentMonthKey = today.slice(0, 7);
 
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
@@ -204,8 +243,23 @@ export function BudgetView({
       rate: r,
       categorySpend: categorySpendByMonth?.[m],
       opening,
+      paidByLine: paidByLineOf(m),
     });
   }
+  // Lo pagado desde un lugar en cada renglón del mes (en su moneda): sólo se
+  // ve en el progreso y en lo gastado; no cambia el disponible.
+  function paidByLineOf(m: string): Record<string, number> {
+    const ids = new Set(monthMovements(m).map((x) => x.line_id).filter(Boolean));
+    return Object.fromEntries(
+      lines
+        .filter((l) => ids.has(l.id))
+        .map((l) => [l.id, lineDone({ line: l, month: m, movements: movements ?? [], fundCurrency, rate: rateOf(m) })])
+    );
+  }
+  const fundCurrency: Record<string, Currency> = Object.fromEntries(
+    (funds ?? []).map((f) => [f.id, f.currency] as const)
+  );
+  const monthMovements = (m: string) => (movements ?? []).filter((x) => x.month === m);
   // Dinero disponible al empezar el mes: los saldos cargados, o lo que sobró
   // del anterior (después de gastos y destinos).
   // Eliminados recién (antes de que vuelva el servidor): salen del total ya.
@@ -253,6 +307,53 @@ export function BudgetView({
     fundRows.filter((r) => r.amount != null).map((r) => [r.f.id, r.amount!] as const)
   );
 
+  // ── Movimientos: pagos y cobros de renglones, saldo de cada lugar.
+  const router = useRouter();
+  const [moving, startMoving] = useTransition();
+  const [movementEditing, setMovementEditing] = useState<MovementEditing>(null);
+  const [adjusting, setAdjusting] = useState<BudgetFund | null>(null);
+  // Se pueden registrar pagos / cobros: con la migración y algún lugar.
+  const canMove = funds != null && movements != null && activeFunds.length > 0;
+  const balanceOfFund = (f: BudgetFund) =>
+    fundBalance({ fundId: f.id, month, balances: fundBalances, movements: movements ?? [] });
+  const currentBalances = Object.fromEntries(activeFunds.map((f) => [f.id, balanceOfFund(f).current] as const));
+  const balanceLabel = month === currentMonthKey ? "Saldo hoy" : month < currentMonthKey ? "Saldo al cierre" : null;
+  const movementCounts = Object.fromEntries(
+    activeFunds.map((f) => [f.id, (movements ?? []).filter((m) => m.fund_id === f.id).length] as const)
+  );
+  const lineMovements = (lineId: string) =>
+    monthMovements(month).filter(
+      (m) => m.line_id === lineId && (m.kind === "payment" || m.kind === "income")
+    );
+  function progressOf(r: BudgetRow): LineProgress {
+    return lineProgress(
+      r.amount,
+      lineDone({ line: r.line, month, movements: movements ?? [], fundCurrency, rate })
+    );
+  }
+  function startPay(r: BudgetRow) {
+    if (isTempId(r.line.id)) {
+      toast.info("Guardando… probá de nuevo en un momento");
+      return;
+    }
+    setEditing(null);
+    setMovementEditing({ mode: "line", row: r, progress: progressOf(r) });
+  }
+  function runMovement(action: () => Promise<{ success: boolean; error?: string }>, ok?: string) {
+    startMoving(async () => {
+      const res = await action();
+      if (!res.success) {
+        toast.error(res.error ?? "No se pudo guardar");
+        return;
+      }
+      if (ok) toast.success(ok);
+      setMovementEditing(null);
+      setAdjusting(null);
+      router.refresh();
+    });
+  }
+  const fundName = (id: string) => (funds ?? []).find((f) => f.id === id)?.name ?? "Lugar eliminado";
+
   // Renglones ocasionales (sin monto fijo, cargados en algún mes: aguinaldo,
   // un bono, un gasto puntual): sólo se muestran en los meses que tienen monto.
   const withValues = new Set(values.map((v) => v.line_id));
@@ -267,7 +368,7 @@ export function BudgetView({
   const expenses = s.expenses.filter(visible);
 
   // Mes en curso: cuánto pasó (0–1), para comparar con lo gastado.
-  const currentMonth = today.slice(0, 7);
+  const currentMonth = currentMonthKey;
   const pace =
     month === currentMonth
       ? Number(today.slice(8, 10)) / new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()
@@ -297,6 +398,87 @@ export function BudgetView({
   const invest = Math.max(s.remainder, 0);
   // Ahorro: la suma de los renglones de arriba, en dólares (null sin TC).
   const savingsUsd = rate ? (investRows.reduce((sum, r) => sum + r.amount, 0) + invest) / rate : null;
+
+  /** Textos, valores iniciales y acciones del sheet de movimientos. */
+  function movementSheetProps(e: MovementEditing) {
+    const todayDate = defaultDateFor(month, today);
+    if (e?.mode === "line") {
+      const kind = lineMovementKind(e.row.line.kind);
+      const income = kind === "income";
+      const left = e.progress.left;
+      return {
+        title: `${income ? "Cobrar" : "Pagar"} ${e.row.line.name}`,
+        description: income
+          ? `Cobrado ${fmtMoney(e.progress.done, e.row.line.currency)} de ${fmtMoney(e.progress.target, e.row.line.currency)} en ${monthLabel}.`
+          : `Pagado ${fmtMoney(e.progress.done, e.row.line.currency)} de ${fmtMoney(e.progress.target, e.row.line.currency)} en ${monthLabel}.`,
+        initial: {
+          fundId: lastUsedFundId(
+            (movements ?? []).filter((m) => activeFunds.some((f) => f.id === m.fund_id)),
+            [kind]
+          ),
+          date: todayDate,
+          amount: undefined,
+          note: "",
+        },
+        // Lo que falta, en la moneda del lugar (con el TC del mes).
+        prefillFor: (c: Currency) => {
+          if (!(left > 0)) return undefined;
+          const v = convertAmount(left, e.row.line.currency, c, rate);
+          return v == null ? undefined : Math.round(v * 100) / 100;
+        },
+        submitLabel: income ? "Registrar cobro" : "Registrar pago",
+        onSubmit: (d: { fundId: string; date: string; amount: number; note: string }) =>
+          runMovement(
+            () =>
+              createMovement({
+                fundId: d.fundId,
+                date: d.date,
+                kind,
+                amount: d.amount,
+                lineId: e.row.line.id,
+                note: d.note,
+              }),
+            income ? "Cobro registrado" : "Pago registrado"
+          ),
+      };
+    }
+    if (e?.mode === "income") {
+      return {
+        title: `Ingreso en ${e.fund.name}`,
+        description: "Plata que entró sin un renglón del presupuesto (una venta, un reintegro…).",
+        initial: { fundId: e.fund.id, date: todayDate, amount: undefined, note: "" },
+        submitLabel: "Agregar ingreso",
+        onSubmit: (d: { fundId: string; date: string; amount: number; note: string }) =>
+          runMovement(
+            () => createMovement({ fundId: d.fundId, date: d.date, kind: "income", amount: d.amount, note: d.note }),
+            "Ingreso agregado"
+          ),
+      };
+    }
+    if (e?.mode === "edit") {
+      const m = e.movement;
+      return {
+        title: m.label ?? MOVEMENT_TITLE[m.kind],
+        description: m.linked
+          ? "Está vinculado a un vencimiento o crédito: si lo desmarcás como pagado, se borra solo."
+          : undefined,
+        initial: { fundId: m.fund_id, date: m.date, amount: Number(m.amount), note: m.note ?? "" },
+        submitLabel: "Guardar",
+        onSubmit: (d: { fundId: string; date: string; amount: number; note: string }) =>
+          runMovement(
+            () => updateMovement(m.id, { fundId: d.fundId, date: d.date, amount: d.amount, note: d.note }),
+            "Movimiento actualizado"
+          ),
+        onDelete: () => runMovement(() => deleteMovement(m.id), "Movimiento eliminado"),
+      };
+    }
+    return {
+      title: "",
+      initial: { fundId: null, date: todayDate, amount: undefined, note: "" },
+      submitLabel: "",
+      onSubmit: () => {},
+    };
+  }
 
   function goTo(delta: number) {
     const next = shiftMonthKey(month, delta);
@@ -403,11 +585,14 @@ export function BudgetView({
               color={FUND_COLOR[f.kind]}
               label={f.name}
               subtitle={
-                current != null
-                  ? fundSubtitle(f)
-                  : last
-                    ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
-                    : "Sin saldo cargado"
+                // Con movimientos: el saldo de hoy (o al cierre del mes).
+                movements != null && balanceLabel && movementCounts[f.id] > 0
+                  ? `${balanceLabel}: ${fmtMoney(currentBalances[f.id], f.currency)}`
+                  : current != null
+                    ? fundSubtitle(f)
+                    : last
+                      ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
+                      : "Sin saldo cargado"
               }
               amount={amount != null ? fmtMoney(amount, f.currency) : undefined}
               onClick={() => setFundDetail(f)}
@@ -450,7 +635,14 @@ export function BudgetView({
         ]}
       >
         {incomes.map((r) => (
-          <LineRow key={r.line.id} row={r} sign="+" onClick={() => editLine(r)} />
+          <LineRow
+            key={r.line.id}
+            row={r}
+            sign="+"
+            onClick={() => editLine(r)}
+            progress={canMove ? progressOf(r) : undefined}
+            onPay={canMove ? () => startPay(r) : undefined}
+          />
         ))}
         {creditsByDebtor.length > 0 && (
           <PeopleGroup groups={creditsByDebtor} kind="credit" month={month} />
@@ -483,6 +675,8 @@ export function BudgetView({
             categories={lineCategoriesLabel(r.line, categoryLabels, categoryParents)}
             pace={pace}
             onClick={() => editLine(r)}
+            progress={canMove ? progressOf(r) : undefined}
+            onPay={canMove ? () => startPay(r) : undefined}
           />
         ))}
         {debtsByPerson.length > 0 && <PeopleGroup groups={debtsByPerson} kind="debt" month={month} />}
@@ -495,6 +689,8 @@ export function BudgetView({
             row={r}
             pct={r.pct}
             onClick={() => editLine(r)}
+            progress={canMove ? progressOf(r) : undefined}
+            onPay={canMove ? () => startPay(r) : undefined}
           />
         ))}
         {/* No se puede invertir en negativo: si los destinos superan el
@@ -525,17 +721,79 @@ export function BudgetView({
         multiCategory={editing?.kind === "line" && lineCategoryIds(editing.row.line).length > 1}
         pace={pace}
         history={history}
+        movementsSlot={
+          editing?.kind === "line" && canMove ? (
+            <LineMovements
+              row={editing.row}
+              progress={progressOf(editing.row)}
+              movements={lineMovements(editing.row.line.id)}
+              fundName={fundName}
+              fundCurrency={fundCurrency}
+              monthLabel={monthLabel}
+              onPay={() => startPay(editing.row)}
+              onEdit={(m) => {
+                setEditing(null);
+                setMovementEditing({ mode: "edit", movement: m });
+              }}
+            />
+          ) : undefined
+        }
       />
 
       <FundDetailSheet
         fund={fundDetail}
         balances={fundBalances.filter((b) => b.fund_id === fundDetail?.id)}
         month={month}
+        movements={movements == null ? null : movements.filter((m) => m.fund_id === fundDetail?.id)}
+        balance={fundDetail ? balanceOfFund(fundDetail) : null}
+        balanceLabel={balanceLabel}
         onLoad={() => {
           setFundDetail(null);
           setFundsOpen(true);
         }}
+        onAdjust={() => {
+          setAdjusting(fundDetail);
+          setFundDetail(null);
+        }}
+        onAddIncome={() => {
+          if (fundDetail) setMovementEditing({ mode: "income", fund: fundDetail });
+          setFundDetail(null);
+        }}
+        onEditMovement={(m) => {
+          setFundDetail(null);
+          setMovementEditing({ mode: "edit", movement: m });
+        }}
         onClose={() => setFundDetail(null)}
+      />
+
+      <MovementSheet
+        key={
+          movementEditing == null
+            ? "none"
+            : movementEditing.mode === "line"
+              ? `line-${movementEditing.row.line.id}`
+              : movementEditing.mode === "income"
+                ? `income-${movementEditing.fund.id}`
+                : `edit-${movementEditing.movement.id}`
+        }
+        open={movementEditing != null}
+        pending={moving}
+        funds={movementEditing?.mode === "income" ? [movementEditing.fund] : activeFunds}
+        fixedFund={movementEditing?.mode === "income"}
+        allowNegative={movementEditing?.mode === "edit" && movementEditing.movement.kind === "adjustment"}
+        {...movementSheetProps(movementEditing)}
+        onClose={() => setMovementEditing(null)}
+      />
+
+      <AdjustSheet
+        key={adjusting?.id ?? "none"}
+        fund={adjusting}
+        current={adjusting ? (currentBalances[adjusting.id] ?? 0) : 0}
+        pending={moving}
+        onSave={(real) =>
+          adjusting && runMovement(() => adjustFundBalance(adjusting.id, real), "Saldo ajustado")
+        }
+        onClose={() => setAdjusting(null)}
       />
 
       <FundsSheet
@@ -545,6 +803,9 @@ export function BudgetView({
         funds={activeFunds}
         balances={monthFundBalances}
         latest={latestFundBalances}
+        currentBalances={movements != null && balanceLabel ? currentBalances : undefined}
+        balanceLabel={balanceLabel ?? undefined}
+        movementCounts={movementCounts}
         onRemoved={(id) => setRemovedFunds((r) => new Set(r).add(id))}
         onClose={() => setFundsOpen(false)}
       />
@@ -955,6 +1216,8 @@ function LineRow({
   categories,
   pace,
   onClick,
+  progress,
+  onPay,
 }: {
   row: BudgetRow;
   sign?: "+" | "−";
@@ -964,6 +1227,10 @@ function LineRow({
   /** Mes en curso: cuánto pasó (0–1), marcado en la barra. */
   pace?: number;
   onClick: () => void;
+  /** Lo pagado / cobrado del renglón en el mes (desde el dinero disponible). */
+  progress?: LineProgress;
+  /** "Pagar" / "Cobrar": registra un movimiento del renglón. */
+  onPay?: () => void;
 }) {
   const usd = row.line.currency === "USD";
   const env = row.envelope;
@@ -975,7 +1242,9 @@ function LineRow({
   ]
     .filter(Boolean)
     .join(" · ");
-  return (
+  const income = row.line.kind === "income";
+  const showProgress = progress != null && progress.done > 0;
+  const row_ = (
     <Row
       label={row.line.name}
       subtitle={subtitle || undefined}
@@ -983,8 +1252,226 @@ function LineRow({
       negative={sign === "−" && row.amount !== 0}
       pct={pct}
       onClick={onClick}
-      footer={env && env.budget > 0 ? <SpendBar env={env} pace={pace} /> : undefined}
+      footer={
+        <>
+          {env && env.budget > 0 && <SpendBar env={env} pace={pace} />}
+          {showProgress && (
+            <PayProgress
+              progress={progress}
+              currency={row.line.currency}
+              income={income}
+              // Con envelope ya está la barra de lo gastado: sólo el texto.
+              bar={!(env && env.budget > 0)}
+            />
+          )}
+        </>
+      }
     />
+  );
+  if (!onPay || (row.amount === 0 && !showProgress)) return row_;
+  return (
+    <div className="flex items-center">
+      <div className="min-w-0 flex-1">{row_}</div>
+      <span className="flex flex-shrink-0 items-center pr-3">
+        {progress?.complete ? (
+          <button
+            type="button"
+            onClick={onClick}
+            aria-label={income ? "Cobrado" : "Pagado"}
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-white"
+          >
+            <Check className="h-4 w-4" strokeWidth={3} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onPay}
+            className="rounded-full border border-border px-2.5 py-1 text-[12px] font-semibold text-primary transition-colors hover:bg-muted active:scale-95"
+          >
+            {income ? "Cobrar" : "Pagar"}
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** "Pagado $X de $Y · faltan $Z" y una barra fina; verde al completarse. */
+function PayProgress({
+  progress: p,
+  currency,
+  income,
+  bar,
+}: {
+  progress: LineProgress;
+  currency: Currency;
+  income: boolean;
+  bar: boolean;
+}) {
+  const text =
+    p.over > 0
+      ? `${income ? "Cobraste" : "Pagaste"} ${fmtMoney(p.over, currency)} más`
+      : `${income ? "Cobrado" : "Pagado"} ${fmtMoney(p.done, currency)} de ${fmtMoney(p.target, currency)}${
+          p.left > 0 ? ` · faltan ${fmtMoney(p.left, currency)}` : ""
+        }`;
+  return (
+    <>
+      <span
+        className={cn(
+          "mt-1 block truncate text-[11.5px]",
+          p.complete ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+        )}
+      >
+        {text}
+      </span>
+      {bar && (
+        <span className="mt-1 flex h-1 w-full overflow-hidden rounded-full bg-muted">
+          <span
+            className={cn("h-full", p.complete ? "bg-emerald-500" : "bg-primary")}
+            style={{ width: `${p.ratio * 100}%` }}
+          />
+        </span>
+      )}
+    </>
+  );
+}
+
+const MOVEMENT_TITLE: Record<BudgetMovement["kind"], string> = {
+  payment: "Pago",
+  income: "Ingreso",
+  adjustment: "Ajuste de saldo",
+  investment: "Aporte a inversión",
+};
+
+/** Pagos (o cobros) del renglón en el mes, dentro de su sheet. */
+function LineMovements({
+  row,
+  progress,
+  movements,
+  fundName,
+  fundCurrency,
+  monthLabel,
+  onPay,
+  onEdit,
+}: {
+  row: BudgetRow;
+  progress: LineProgress;
+  movements: BudgetMovement[];
+  fundName: (id: string) => string;
+  fundCurrency: Record<string, Currency>;
+  monthLabel: string;
+  onPay: () => void;
+  onEdit: (m: BudgetMovement) => void;
+}) {
+  const income = row.line.kind === "income";
+  return (
+    <div className="space-y-2 pt-2">
+      <div className="flex items-baseline justify-between px-1">
+        <p className="text-[13px] font-semibold text-foreground">
+          {income ? "Cobros" : "Pagos"} de {monthLabel}
+        </p>
+        <p className="text-[13px] font-semibold tabular-nums text-foreground">
+          {fmtMoney(progress.done, row.line.currency)}
+        </p>
+      </div>
+      {movements.length === 0 ? (
+        <p className="rounded-2xl border border-border px-4 py-3 text-[12.5px] text-muted-foreground">
+          {income
+            ? "Todavía no registraste cobros. Podés cobrarlo en partes."
+            : "Todavía no registraste pagos. Podés pagarlo en partes."}
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-border [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60">
+          {movements.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onEdit(m)}
+              className="flex w-full items-center gap-2 px-4 py-2.5 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] font-medium text-foreground">
+                  {fundName(m.fund_id)}
+                </span>
+                <span className="block truncate text-[11.5px] text-muted-foreground">
+                  {[formatDate(parseLocalDate(m.date), "dd/MM"), m.note].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+              <span className="flex-shrink-0 text-[13.5px] font-semibold tabular-nums text-foreground">
+                {fmtMoney(Number(m.amount), fundCurrency[m.fund_id] ?? "ARS")}
+              </span>
+              <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />
+            </button>
+          ))}
+        </div>
+      )}
+      {!progress.complete && (
+        <Button variant="outline" className="h-10 w-full" onClick={onPay}>
+          {income ? "Cobrar" : "Pagar"}
+          {progress.left > 0 ? ` · faltan ${fmtMoney(progress.left, row.line.currency)}` : ""}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Ajustar saldo: lo que hay hoy en el lugar; se guarda la diferencia. */
+function AdjustSheet({
+  fund,
+  current,
+  pending,
+  onSave,
+  onClose,
+}: {
+  fund: BudgetFund | null;
+  current: number;
+  pending: boolean;
+  onSave: (real: number) => void;
+  onClose: () => void;
+}) {
+  const [real, setReal] = useState<number | undefined>(fund ? current : undefined);
+  const diff = real != null ? Math.round((real - current) * 100) / 100 : 0;
+  return (
+    <Sheet open={fund != null} onOpenChange={(o) => !o && !pending && onClose()}>
+      <SheetContent
+        side="bottom"
+        className="max-h-[92dvh] overflow-y-auto rounded-t-3xl pb-[env(safe-area-inset-bottom)]"
+      >
+        <SheetHeader>
+          <SheetTitle>Ajustar saldo{fund ? ` de ${fund.name}` : ""}</SheetTitle>
+          <SheetDescription>
+            Cargá lo que tenés hoy. Se guarda un ajuste con la diferencia, con fecha de hoy.
+          </SheetDescription>
+        </SheetHeader>
+        <div className="space-y-3 px-4 pb-4">
+          <AmountInput
+            value={real}
+            onChange={setReal}
+            prefix={fund?.currency === "USD" ? "US$" : "$"}
+            size="lg"
+            autoFocus
+          />
+          <p className="px-1 text-[12.5px] text-muted-foreground">
+            Saldo calculado: {fmtMoney(current, fund?.currency ?? "ARS")}
+            {diff !== 0 && (
+              <>
+                {" · "}Ajuste:{" "}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {diff > 0 ? "+" : "−"} {fmtMoney(Math.abs(diff), fund?.currency ?? "ARS")}
+                </span>
+              </>
+            )}
+          </p>
+          <Button
+            className="btn-glass-primary h-10 w-full"
+            disabled={pending || real == null || diff === 0}
+            onClick={() => real != null && onSave(real)}
+          >
+            Guardar ajuste
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -1103,7 +1590,10 @@ function AmountSheet({
   multiCategory,
   pace,
   history,
+  movementsSlot,
 }: {
+  /** Pagos / cobros del renglón (con el botón para registrar otro). */
+  movementsSlot?: React.ReactNode;
   /** Mes en curso: cuánto pasó (0–1). */
   pace?: number;
   /** Lo gastado en los meses anteriores (el más reciente primero). */
@@ -1199,6 +1689,7 @@ function AmountSheet({
                     : "Volver al monto fijo"}
                 </Button>
               )}
+              {movementsSlot}
               {spend && (
                 <SpendItems spend={spend} monthLabel={monthLabel} showCategory={multiCategory} />
               )}

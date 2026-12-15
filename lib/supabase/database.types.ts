@@ -596,6 +596,70 @@ export interface Database {
         };
         Relationships: [];
       };
+      budget_fund_movements: {
+        Row: {
+          id: string;
+          user_id: string;
+          fund_id: string;
+          /** "YYYY-MM-DD" */
+          date: string;
+          /** "YYYY-MM", sale de date. */
+          month: string;
+          kind: FundMovementKind;
+          /** En la moneda del lugar. Positivo, salvo los ajustes. */
+          amount: number;
+          line_id: string | null;
+          bill_id: string | null;
+          bill_month: string | null;
+          card_id: string | null;
+          card_period_key: string | null;
+          loan_installment_id: string | null;
+          credit_id: string | null;
+          /** Créditos mensuales: el mes cobrado. */
+          credit_month: string | null;
+          investment_id: string | null;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          fund_id: string;
+          date: string;
+          month: string;
+          kind: FundMovementKind;
+          amount: number;
+          line_id?: string | null;
+          bill_id?: string | null;
+          bill_month?: string | null;
+          card_id?: string | null;
+          card_period_key?: string | null;
+          loan_installment_id?: string | null;
+          credit_id?: string | null;
+          credit_month?: string | null;
+          investment_id?: string | null;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          fund_id?: string;
+          date?: string;
+          month?: string;
+          kind?: FundMovementKind;
+          amount?: number;
+          line_id?: string | null;
+          bill_id?: string | null;
+          bill_month?: string | null;
+          card_id?: string | null;
+          card_period_key?: string | null;
+          loan_installment_id?: string | null;
+          credit_id?: string | null;
+          credit_month?: string | null;
+          investment_id?: string | null;
+          note?: string | null;
+        };
+        Relationships: [];
+      };
       budget_months: {
         Row: {
           user_id: string;
@@ -857,6 +921,8 @@ export type CreditPayment = Tables<"credit_payments">;
 export type Investment = Tables<"investments">;
 export type BudgetFund = Tables<"budget_funds">;
 export type BudgetFundBalance = Tables<"budget_fund_balances">;
+export type FundMovementKind = "payment" | "income" | "adjustment" | "investment";
+export type FundMovement = Tables<"budget_fund_movements">;
 export type CreditKind = "credit" | "debt";
 export type Bill = Tables<"bills">;
 export type BillPayment = Tables<"bill_payments">;

@@ -12,7 +12,7 @@ import { budgetCreditDetail } from "@/lib/budget/optimistic";
 import { formatDate, nowInArgentina } from "@/lib/utils";
 import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { GreetingBar } from "@/components/shared/greeting-bar";
-import { BudgetView, type BudgetCredit } from "@/components/budget/budget-view";
+import { BudgetView, type BudgetCredit, type BudgetMovement } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import { computeCategorySpend } from "@/lib/budget/categories";
 import { billsForMonth, matchBillExpenses, type BillPaymentRow } from "@/lib/bills";
@@ -27,6 +27,7 @@ import type {
   Credit,
   CreditPayment,
   Expense,
+  FundMovement,
   Loan,
   LoanInstallment,
 } from "@/lib/supabase/database.types";
@@ -56,6 +57,29 @@ async function fetchAllBudgetValues(
     if (error) return { data: null, error };
     rows.push(...(data ?? []));
     if (!data || data.length < PAGE_SIZE) return { data: rows, error: null };
+  }
+}
+
+/**
+ * Movimientos del dinero disponible (migración 0034), de todos los meses,
+ * paginados como los montos. null si falta la tabla.
+ */
+async function fetchAllMovements(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string
+): Promise<FundMovement[] | null> {
+  const rows: FundMovement[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("budget_fund_movements")
+      .select("*")
+      .eq("user_id", userId)
+      .order("date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return null;
+    rows.push(...((data ?? []) as FundMovement[]));
+    if (!data || data.length < PAGE_SIZE) return rows;
   }
 }
 
@@ -96,6 +120,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     { data: categories },
     { data: funds, error: fundsError },
     { data: fundBalances },
+    movements,
+    { data: investmentNames },
   ] = await Promise.all([
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
@@ -132,6 +158,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       .eq("archived", false)
       .order("sort_order"),
     supabase.from("budget_fund_balances").select("fund_id, month, amount").eq("user_id", userId),
+    fetchAllMovements(supabase, userId),
+    // Nombres de las inversiones: para los aportes del historial de un lugar.
+    supabase.from("investments").select("id, name").eq("user_id", userId),
   ]);
 
   const header = (
@@ -284,6 +313,57 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
       });
     })();
 
+  // Movimientos de los lugares del titular, con el nombre de lo que pagaron
+  // o cobraron (renglón, vencimiento, crédito o inversión).
+  const titularFunds = fundsError
+    ? null
+    : forActiveTitular((funds ?? []) as BudgetFund[], titulares, activeTitularId);
+  const titularFundIds = new Set((titularFunds ?? []).map((f) => f.id));
+  const nameOf = {
+    line: new Map(((lines ?? []) as BudgetLine[]).map((l) => [l.id, l.name])),
+    bill: new Map(allBills.map((b) => [b.id, b.name])),
+    card: new Map(((cards ?? []) as Card[]).map((c) => [c.id, c.name])),
+    installment: new Map(
+      ((installments ?? []) as LoanInstallment[]).map((i) => [
+        i.id,
+        ((loans ?? []) as Loan[]).find((l) => l.id === i.loan_id)?.description ?? "Préstamo",
+      ])
+    ),
+    credit: new Map(
+      ((credits ?? []) as Credit[]).map((c) => [
+        c.id,
+        `${c.kind === "debt" ? "Deuda" : "Crédito"} · ${c.debtor.trim()}`,
+      ])
+    ),
+    investment: new Map((investmentNames ?? []).map((i) => [i.id, i.name])),
+  };
+  const labelOf = (m: FundMovement): string | null =>
+    (m.line_id && nameOf.line.get(m.line_id)) ||
+    (m.bill_id && (nameOf.bill.get(m.bill_id) ?? "Servicio")) ||
+    (m.card_id && (nameOf.card.get(m.card_id) ?? "Tarjeta")) ||
+    (m.loan_installment_id && (nameOf.installment.get(m.loan_installment_id) ?? "Cuota de préstamo")) ||
+    (m.credit_id && (nameOf.credit.get(m.credit_id) ?? "Crédito")) ||
+    (m.investment_id && (nameOf.investment.get(m.investment_id) ?? "Inversión")) ||
+    null;
+  const budgetMovements: BudgetMovement[] | null =
+    movements == null
+      ? null
+      : movements
+          .filter((m) => titularFundIds.has(m.fund_id))
+          .map((m) => ({
+            id: m.id,
+            fund_id: m.fund_id,
+            date: m.date,
+            month: m.month,
+            kind: m.kind,
+            amount: Number(m.amount),
+            line_id: m.line_id,
+            note: m.note,
+            created_at: m.created_at,
+            label: labelOf(m),
+            linked: Boolean(m.bill_id || m.card_id || m.loan_installment_id || m.credit_id),
+          }));
+
   const rateByMonth: Record<string, number> = {};
   for (const r of monthRows ?? []) {
     if (r.exchange_rate != null) rateByMonth[r.month] = Number(r.exchange_rate);
@@ -306,9 +386,8 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
         today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
         rateByMonth={rateByMonth}
         globalRate={globalRate?.rate ?? null}
-        funds={
-          fundsError ? null : forActiveTitular((funds ?? []) as BudgetFund[], titulares, activeTitularId)
-        }
+        funds={titularFunds}
+        movements={budgetMovements}
         fundBalances={(fundBalances ?? []).map((b) => ({ ...b, amount: Number(b.amount) }))}
         otherTitulares={titulares
           .filter((t) => t.id !== activeTitularId)
