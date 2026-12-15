@@ -15,6 +15,8 @@ export interface BackupData {
   budgets: unknown[];
   /** Movimientos del dinero disponible (migración 0034). Opcional: backups viejos no lo traen. */
   fund_movements?: unknown[];
+  /** Objetivos de ahorro de Inversiones (migración 0035). Opcional. */
+  savings_goals?: unknown[];
 }
 
 /** Exporta todos los datos del usuario como JSON */
@@ -23,13 +25,15 @@ export async function exportData(): Promise<{ success: true; data: BackupData } 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "No autenticado" };
 
-  const [cards, categories, expenses, budgets, fundMovements] = await Promise.all([
+  const [cards, categories, expenses, budgets, fundMovements, savingsGoals] = await Promise.all([
     supabase.from("cards").select("*").eq("user_id", user.id).order("created_at"),
     supabase.from("categories").select("*").eq("user_id", user.id).order("name"),
     supabase.from("expenses").select("*").eq("user_id", user.id).order("expense_date"),
     supabase.from("budgets").select("*").eq("user_id", user.id),
     // Sin la migración 0034 no existe: el backup sale sin movimientos.
     supabase.from("budget_fund_movements").select("*").eq("user_id", user.id).order("date"),
+    // Sin la migración 0035 no existe: el backup sale sin objetivos.
+    supabase.from("savings_goals").select("*").eq("user_id", user.id).order("sort_order"),
   ]);
 
   if (cards.error || categories.error || expenses.error || budgets.error) {
@@ -46,6 +50,7 @@ export async function exportData(): Promise<{ success: true; data: BackupData } 
       expenses: expenses.data ?? [],
       budgets: budgets.data ?? [],
       fund_movements: fundMovements.error ? [] : (fundMovements.data ?? []),
+      savings_goals: savingsGoals.error ? [] : (savingsGoals.data ?? []),
     },
   };
 }
@@ -444,6 +449,14 @@ export async function importData(backup: BackupData): Promise<ActionResult> {
         user_id: user.id,
       }));
       await supabase.from("expenses").upsert(exps as never, { onConflict: "id", ignoreDuplicates: false });
+    }
+
+    if (backup.savings_goals?.length) {
+      const goals = (backup.savings_goals as Array<Record<string, unknown>>).map((g) => ({
+        ...g,
+        user_id: user.id,
+      }));
+      await supabase.from("savings_goals").upsert(goals as never, { onConflict: "id", ignoreDuplicates: false });
     }
 
     // Movimientos del dinero disponible: sólo si sus lugares siguen existiendo

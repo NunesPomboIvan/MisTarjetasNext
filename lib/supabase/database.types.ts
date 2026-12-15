@@ -512,6 +512,8 @@ export interface Database {
           sort_order: number;
           color: string | null;
           icon: string;
+          /** Objetivo de ahorro (migración 0035; sin ella no viene). */
+          goal_id?: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -524,6 +526,7 @@ export interface Database {
           sort_order?: number;
           color?: string | null;
           icon?: string;
+          goal_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -534,6 +537,50 @@ export interface Database {
           sort_order?: number;
           color?: string | null;
           icon?: string;
+          goal_id?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      savings_goals: {
+        Row: {
+          id: string;
+          user_id: string;
+          name: string;
+          icon: string | null;
+          color: string | null;
+          target_amount: number;
+          currency: Currency;
+          /** "YYYY-MM-DD", opcional. */
+          target_date: string | null;
+          sort_order: number;
+          archived: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          name: string;
+          icon?: string | null;
+          color?: string | null;
+          target_amount: number;
+          currency?: Currency;
+          target_date?: string | null;
+          sort_order?: number;
+          archived?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          name?: string;
+          icon?: string | null;
+          color?: string | null;
+          target_amount?: number;
+          currency?: Currency;
+          target_date?: string | null;
+          sort_order?: number;
+          archived?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -919,6 +966,7 @@ export type BudgetValue = Tables<"budget_values">;
 export type Credit = Tables<"credits">;
 export type CreditPayment = Tables<"credit_payments">;
 export type Investment = Tables<"investments">;
+export type SavingsGoal = Tables<"savings_goals">;
 export type BudgetFund = Tables<"budget_funds">;
 export type BudgetFundBalance = Tables<"budget_fund_balances">;
 export type FundMovementKind = "payment" | "income" | "adjustment" | "investment";

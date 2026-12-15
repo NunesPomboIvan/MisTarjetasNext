@@ -1,15 +1,25 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { HandCoins, Plus, Trash2 } from "lucide-react";
 import {
+  contributeToInvestment,
   createInvestment,
   deleteInvestment,
   updateInvestment,
   type InvestmentInput,
 } from "@/actions/investments";
+import { ColorPicker, IconPicker, InvestmentIcon } from "@/components/investments/pickers";
+import {
+  ContributeSheet,
+  GoalDetailSheet,
+  GoalSelect,
+  GoalSheet,
+  GoalsSection,
+} from "@/components/investments/goals";
 import { AmountInput } from "@/components/expenses/amount-input";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,17 +35,8 @@ import {
 } from "@/components/ui/sheet";
 import { cn, formatCurrency } from "@/lib/utils";
 import { useOptimisticPatches } from "@/lib/hooks/use-optimistic-patches";
-import type { Currency, Investment } from "@/lib/supabase/database.types";
-import {
-  INVESTMENT_COLORS,
-  INVESTMENT_ICON_PRESETS,
-  INVESTMENT_ICONS,
-  investmentColor,
-  isHexColor,
-  normalizeColor,
-  textColorFor,
-  nextInvestmentColor,
-} from "@/lib/investments/style";
+import type { BudgetFund, Currency, Investment, SavingsGoal } from "@/lib/supabase/database.types";
+import { investmentColor, normalizeColor, nextInvestmentColor } from "@/lib/investments/style";
 
 type Patch =
   | { type: "create"; tempId: string; input: InvestmentInput }
@@ -61,6 +62,7 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
           amount: p.input.amount,
           icon: p.input.icon.trim(),
           color: p.input.color ?? nextInvestmentColor(out.map((r) => r.color)),
+          goal_id: p.input.goalId ?? null,
           sort_order: out.length,
           created_at: now,
           updated_at: now,
@@ -76,6 +78,7 @@ function applyPatches(rows: Investment[], patches: Patch[]): Investment[] {
               amount: p.input.amount,
               icon: p.input.icon.trim(),
               color: p.input.color ?? r.color,
+              ...(p.input.goalId !== undefined ? { goal_id: p.input.goalId } : {}),
               updated_at: now,
             }
           : r
@@ -134,11 +137,28 @@ function FitText({ children, size, className }: { children: string; size: number
 export function InvestmentsView({
   investments: serverRows,
   rate,
+  goals = null,
+  funds = null,
+  today,
 }: {
   investments: Investment[];
   /** Tipo de cambio general (ARS por 1 USD); null = sin configurar. */
   rate: number | null;
+  /** Objetivos de ahorro. null sin la migración 0035 (no se muestran). */
+  goals?: SavingsGoal[] | null;
+  /** Lugares del dinero disponible, para los aportes. null sin la migración 0029. */
+  funds?: Pick<BudgetFund, "id" | "name" | "currency">[] | null;
+  /** Hoy, "YYYY-MM-DD" (Argentina). */
+  today: string;
 }) {
+  const router = useRouter();
+  const [contributing, setContributing] = useState<Investment | null>(null);
+  const [saving, startSaving] = useTransition();
+  // Objetivos: el que se ve por dentro y el que se edita (null = nuevo).
+  const [goalDetailId, setGoalDetailId] = useState<string | null>(null);
+  const [goalEditing, setGoalEditing] = useState<{ goal: SavingsGoal | null } | null>(null);
+  const goalDetail = goals?.find((g) => g.id === goalDetailId) ?? null;
+  const goalName = (id: string | null | undefined) => (id ? goals?.find((g) => g.id === id)?.name : undefined);
   const server = useMemo(
     () => serverRows.map((r) => ({ ...r, amount: Number(r.amount) })),
     [serverRows]
@@ -180,6 +200,21 @@ export function InvestmentsView({
     setEditing({ row });
   }
 
+  function contribute(input: { amount: number; date: string; fundId: string | null }) {
+    const inv = contributing;
+    if (!inv) return;
+    startSaving(async () => {
+      const r = await contributeToInvestment(inv.id, input);
+      if (!r.success) {
+        toast.error(r.error);
+        return;
+      }
+      toast.success(`Aporte a ${inv.name} registrado`);
+      setContributing(null);
+      router.refresh();
+    });
+  }
+
   return (
     <>
       {/* Totales: pesos y dólares, cuánto hay en cada moneda y el dólar. */}
@@ -218,6 +253,17 @@ export function InvestmentsView({
         </div>
       </section>
 
+      {goals != null && (
+        <GoalsSection
+          goals={goals.filter((g) => !g.archived)}
+          investments={rows}
+          rate={rate}
+          today={today}
+          onOpen={(g) => setGoalDetailId(g.id)}
+          onNew={() => setGoalEditing({ goal: null })}
+        />
+      )}
+
       <section className="space-y-2">
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
           Mis inversiones
@@ -252,9 +298,19 @@ export function InvestmentsView({
                   >
                     <InvestmentIcon icon={row.icon} className="h-[18px] w-[18px] text-[17px]" />
                   </span>
-                  {share != null && (
-                    <span className="text-[13px] font-bold tabular-nums">{Math.round(share)}%</span>
-                  )}
+                  <span className="flex min-w-0 flex-col items-end gap-1">
+                    {share != null && (
+                      <span className="text-[13px] font-bold tabular-nums">{Math.round(share)}%</span>
+                    )}
+                    {goalName(row.goal_id) && (
+                      <span
+                        className="max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                        style={{ background: `${color.fg}26` }}
+                      >
+                        {goalName(row.goal_id)}
+                      </span>
+                    )}
+                  </span>
                 </span>
                 <span className="block min-w-0">
                   <span className="block truncate text-[13.5px] font-medium" style={{ color: `${color.fg}BF` }}>
@@ -289,10 +345,54 @@ export function InvestmentsView({
         editing={editing}
         rate={rate}
         usedColors={rows.map((r) => r.color)}
+        goals={goals}
+        onContribute={(row) => {
+          setEditing(null);
+          setContributing(row);
+        }}
         onSave={save}
         onDelete={(row) => mutate({ type: "delete", id: row.id }, () => deleteInvestment(row.id))}
         onClose={() => setEditing(null)}
       />
+
+      <ContributeSheet
+        key={contributing?.id ?? "none"}
+        investment={contributing}
+        funds={funds}
+        today={today}
+        pending={saving}
+        onSave={contribute}
+        onClose={() => setContributing(null)}
+      />
+
+      {goals != null && (
+        <>
+          <GoalDetailSheet
+            goal={goalDetail}
+            position={Math.max(0, goals.findIndex((g) => g.id === goalDetailId))}
+            investments={rows}
+            rate={rate}
+            today={today}
+            onEdit={() => {
+              setGoalEditing({ goal: goalDetail });
+              setGoalDetailId(null);
+            }}
+            onChanged={() => router.refresh()}
+            onClose={() => setGoalDetailId(null)}
+          />
+          <GoalSheet
+            open={goalEditing != null}
+            goal={goalEditing?.goal ?? null}
+            usedColors={goals.map((g) => g.color)}
+            onSaved={() => {
+              toast.success(goalEditing?.goal ? "Objetivo guardado" : "Objetivo creado");
+              setGoalEditing(null);
+              router.refresh();
+            }}
+            onClose={() => setGoalEditing(null)}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -301,6 +401,8 @@ function InvestmentSheet({
   editing,
   rate,
   usedColors,
+  goals,
+  onContribute,
   onSave,
   onDelete,
   onClose,
@@ -308,10 +410,22 @@ function InvestmentSheet({
   editing: Editing;
   rate: number | null;
   usedColors: (string | null)[];
+  /** null sin la migración 0035: no se muestra el selector. */
+  goals: SavingsGoal[] | null;
+  onContribute: (row: Investment) => void;
   onSave: (row: Investment | null, input: InvestmentInput) => void;
   onDelete: (row: Investment) => void;
   onClose: () => void;
 }) {
+  const router = useRouter();
+  const [goalId, setGoalId] = useState<string | null>(editing?.row?.goal_id ?? null);
+  // "+ Nuevo objetivo": se crea encima y queda elegido.
+  const [newGoalOpen, setNewGoalOpen] = useState(false);
+  const [createdGoals, setCreatedGoals] = useState<{ id: string; name: string }[]>([]);
+  const goalOptions = [
+    ...(goals ?? []).filter((g) => !g.archived),
+    ...createdGoals.filter((c) => !(goals ?? []).some((g) => g.id === c.id)),
+  ];
   const row = editing?.row ?? null;
   const [name, setName] = useState(row?.name ?? "");
   const [currency, setCurrency] = useState<Currency>(row?.currency ?? "ARS");
@@ -328,7 +442,14 @@ function InvestmentSheet({
 
   function submit() {
     if (!name.trim()) return toast.error("Poné un nombre");
-    onSave(row, { name, currency, amount: amount ?? 0, icon, color });
+    onSave(row, {
+      name,
+      currency,
+      amount: amount ?? 0,
+      icon,
+      color,
+      ...(goals != null ? { goalId } : {}),
+    });
     onClose();
   }
 
@@ -377,6 +498,15 @@ function InvestmentSheet({
 
             <ColorPicker value={color} onChange={setColor} />
 
+            {goals != null && (
+              <GoalSelect
+                goals={goalOptions}
+                value={goalId}
+                onChange={setGoalId}
+                onNew={() => setNewGoalOpen(true)}
+              />
+            )}
+
             <div className="space-y-1.5">
               <Label>Importe</Label>
               <AmountInput
@@ -399,6 +529,12 @@ function InvestmentSheet({
             <Button className="btn-glass-primary h-10 w-full" onClick={submit}>
               Guardar
             </Button>
+            {row && !row.id.startsWith(TEMP) && (
+              <Button variant="outline" className="h-10 w-full" onClick={() => onContribute(row)}>
+                <HandCoins className="h-4 w-4" />
+                Aportar
+              </Button>
+            )}
             {row && (
               <Button
                 variant="ghost"
@@ -413,6 +549,21 @@ function InvestmentSheet({
         </SheetContent>
       </Sheet>
 
+      {goals != null && (
+        <GoalSheet
+          open={newGoalOpen}
+          goal={null}
+          usedColors={goals.map((g) => g.color)}
+          onSaved={(id, goalName) => {
+            setCreatedGoals((c) => [...c, { id, name: goalName }]);
+            setGoalId(id);
+            setNewGoalOpen(false);
+            router.refresh();
+          }}
+          onClose={() => setNewGoalOpen(false)}
+        />
+      )}
+
       <DeleteConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
@@ -426,135 +577,6 @@ function InvestmentSheet({
         }}
       />
     </>
-  );
-}
-
-/** Ícono de la lista o, si no está, el emoji tal cual. */
-function InvestmentIcon({ icon, className }: { icon: string; className?: string }) {
-  const Icon = INVESTMENT_ICONS[icon];
-  if (Icon) return <Icon className={className} strokeWidth={1.8} />;
-  return (
-    <span className={cn("flex items-center justify-center leading-none", className)} aria-hidden>
-      {icon}
-    </span>
-  );
-}
-
-function IconPicker({
-  value,
-  onChange,
-  more,
-  onMore,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  more: boolean;
-  onMore: () => void;
-}) {
-  const isEmoji = !(value in INVESTMENT_ICONS);
-  const extra = Object.keys(INVESTMENT_ICONS).filter((k) => !INVESTMENT_ICON_PRESETS.some((p) => p.key === k));
-  const option = (on: boolean) =>
-    cn(fieldOption(on), "flex flex-col items-center justify-center gap-1 px-1 py-2 text-center");
-  return (
-    <div className="space-y-1.5">
-      <Label>Ícono</Label>
-      <div className="grid grid-cols-4 gap-2">
-        {INVESTMENT_ICON_PRESETS.map((p) => (
-          <button key={p.key} type="button" aria-pressed={value === p.key} className={option(value === p.key)} onClick={() => onChange(p.key)}>
-            <InvestmentIcon icon={p.key} className="h-5 w-5" />
-            <span className="text-[12px]">{p.label}</span>
-          </button>
-        ))}
-      </div>
-      {more && (
-        <div className="grid grid-cols-6 gap-2 pt-1">
-          {extra.map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-label={k}
-              aria-pressed={value === k}
-              className={cn(option(value === k), "h-10")}
-              onClick={() => onChange(k)}
-            >
-              <InvestmentIcon icon={k} className="h-5 w-5" />
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex items-center gap-2 pt-1">
-        <button type="button" onClick={onMore} className="text-[12px] font-semibold text-primary">
-          {more ? "Menos íconos" : "Más íconos…"}
-        </button>
-        <span className="ml-auto text-[12px] text-muted-foreground">o un emoji</span>
-        <Input
-          aria-label="Emoji"
-          value={isEmoji ? value : ""}
-          placeholder="🙂"
-          maxLength={8}
-          onChange={(e) => {
-            const v = e.target.value.trim();
-            onChange(v ? [...v].slice(0, 4).join("") : "layers");
-          }}
-          className={cn("h-9 w-16 text-center text-[18px]", isEmoji && "border-primary ring-1 ring-primary")}
-        />
-      </div>
-    </div>
-  );
-}
-
-function ColorPicker({ value, onChange }: { value: string | null; onChange: (v: string) => void }) {
-  const current = value?.toLowerCase() ?? null;
-  const isCustom = value != null && !INVESTMENT_COLORS.some((c) => c.bg.toLowerCase() === current);
-  return (
-    <div className="space-y-1.5">
-      <Label>Color</Label>
-      <div className="flex flex-wrap items-center gap-3">
-        {INVESTMENT_COLORS.map((c) => {
-          const on = current === c.bg.toLowerCase();
-          return (
-            <button
-              key={c.bg}
-              type="button"
-              aria-label={c.label}
-              aria-pressed={on}
-              title={c.label}
-              onClick={() => onChange(c.bg)}
-              className={cn(
-                "flex h-9 w-9 items-center justify-center rounded-full transition-transform active:scale-90",
-                on && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-              )}
-              style={{ background: c.bg, color: c.fg }}
-            >
-              {on && <Check className="h-4 w-4" strokeWidth={2.6} />}
-            </button>
-          );
-        })}
-        {/* Cualquier otro color: abre el selector del sistema. */}
-        <label
-          title="Otro color"
-          className={cn(
-            "relative flex h-9 w-9 cursor-pointer items-center justify-center overflow-hidden rounded-full transition-transform active:scale-90",
-            isCustom && "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-          )}
-          style={{
-            background: isCustom
-              ? value!
-              : "conic-gradient(#f44, #fb3, #4c4, #3bf, #66f, #c4f, #f44)",
-            color: isCustom ? textColorFor(value!) : "#fff",
-          }}
-        >
-          {isCustom ? <Check className="h-4 w-4" strokeWidth={2.6} /> : <Plus className="h-4 w-4 drop-shadow" strokeWidth={2.6} />}
-          <input
-            type="color"
-            aria-label="Otro color"
-            value={isHexColor(value) ? value : "#888888"}
-            onChange={(e) => onChange(e.target.value.toUpperCase())}
-            className="absolute inset-0 cursor-pointer opacity-0"
-          />
-        </label>
-      </div>
-    </div>
   );
 }
 
