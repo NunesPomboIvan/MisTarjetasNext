@@ -15,6 +15,7 @@ import { MovementSheet } from "@/components/budget/movement-sheet";
 import {
   convertAmount,
   defaultDateFor,
+  availableNow,
   fundBalance,
   insufficientBalance,
   lastUsedFundId,
@@ -50,7 +51,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import { computeBudget, type BudgetRow } from "@/lib/budget/calculate";
+import { computeBudget, expenseStatus, type BudgetRow } from "@/lib/budget/calculate";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import {
@@ -90,6 +91,8 @@ export type BudgetMovement = Pick<
   label: string | null;
   /** Atado a un vencimiento o crédito (se crea / borra al marcarlo). */
   linked: boolean;
+  /** Pago de un servicio (Vencimientos). */
+  bill: boolean;
   /** "Gasto", "Aporte", "Pago" (de Vencimientos), "Ingreso"… */
   kindLabel: string;
 };
@@ -104,6 +107,8 @@ type MovementEditing =
 type PersonGroup = PersonBalance;
 
 interface BudgetViewProps {
+  /** Titular activo: qué se ve en la tarjeta de Ahorro es de cada uno. */
+  titularId: string | null;
   /** Mes inicial ("YYYY-MM"), de la URL o el actual. */
   initialMonth: string;
   lines: BudgetLine[];
@@ -156,6 +161,7 @@ const monthLabelOf = (key: string) =>
  * optimista; el router.refresh() sincroniza con el servidor por detrás.
  */
 export function BudgetView({
+  titularId,
   initialMonth,
   lines: serverLines,
   values: serverValues,
@@ -228,7 +234,7 @@ export function BudgetView({
   const customRate = rateByMonth[month] ?? null;
   const rate = customRate ?? globalRate;
   // Qué renglones fijos se ven en la tarjeta de Ahorro (se elige en Renglones).
-  const { prefs: savingsPrefs } = useSavingsCardPrefs();
+  const { prefs: savingsPrefs } = useSavingsCardPrefs(titularId);
   // Créditos / deudas del mes por persona, compensados: si alguien te debe
   // y le debés, queda sólo el saldo, en créditos o en deudas según quién
   // debe más (total en pesos).
@@ -336,6 +342,13 @@ export function BudgetView({
   const balanceOfFund = (f: BudgetFund) =>
     fundBalance({ fundId: f.id, month, balances: fundBalances, movements: movements ?? [] });
   const currentBalances = Object.fromEntries(activeFunds.map((f) => [f.id, balanceOfFund(f).current] as const));
+  // Mes en curso: lo que hay hoy, con los gastos ya descontados. En los
+  // otros meses, con cuánto arranca.
+  const isCurrentMonth = month === currentMonthKey;
+  const availableTotal =
+    isCurrentMonth && movements != null
+      ? availableNow({ month, funds: activeFunds, balances: fundBalances, movements, opening, rate })
+      : opening.amount;
   const balanceLabel = month === currentMonthKey ? "Saldo hoy" : month < currentMonthKey ? "Saldo al cierre" : null;
   const movementCounts = Object.fromEntries(
     activeFunds.map((f) => [f.id, (movements ?? []).filter((m) => m.fund_id === f.id).length] as const)
@@ -410,7 +423,21 @@ export function BudgetView({
   // Ingresos: sólo los que tienen monto este mes (los vacíos, como el
   // "Ingresos" sugerido, no suman nada; se cargan con "Agregar ingreso").
   const incomes = s.incomes.filter((r) => r.amount !== 0);
-  const expenses = s.expenses.filter(visible);
+  const expenses = s.expenses.filter((r) => visible(r) || r.spent !== 0);
+  // Gastado en el mes, en pesos: tarjetas y préstamos + lo pagado desde un
+  // lugar (renglones y servicios). Lo de tarjeta de cada renglón ya está en
+  // el primer término. Pagar un resumen o una cuota no se vuelve a sumar.
+  const spentTotal =
+    s.cardsLoans +
+    s.expenses.reduce(
+      (sum, r) => sum + (convertAmount(r.envelope ? r.envelope.paid : r.spent, r.line.currency, "ARS", rate) ?? 0),
+      0
+    ) +
+    monthMovements(month)
+      .filter((m) => m.bill && m.kind === "payment" && !m.line_id)
+      .reduce((sum, m) => sum + (convertAmount(Number(m.amount), fundCurrency[m.fund_id] ?? "ARS", "ARS", rate) ?? 0), 0);
+  // Algún renglón con presupuesto sin terminar: el total lo incluye.
+  const hasReserved = expenses.some((r) => r.planned > 0 && r.shown > 0);
 
   // Mes en curso: cuánto pasó (0–1), para comparar con lo gastado.
   const currentMonth = currentMonthKey;
@@ -598,7 +625,7 @@ export function BudgetView({
           saldos mes a mes. Sin la migración 0029, no está. */}
       {funds != null && (
         <FundsGroup
-          total={opening.amount}
+          total={availableTotal}
           empty={activeFunds.length === 0 && opening.source === "none"}
           expanded={fundsExpanded}
           onToggle={() => setFundsExpanded((o) => !o)}
@@ -630,7 +657,10 @@ export function BudgetView({
               label={f.name}
               subtitle={
                 // Con movimientos: el saldo de hoy (o al cierre del mes).
-                movements != null && balanceLabel && movementCounts[f.id] > 0
+                // En el mes en curso el saldo de hoy va a la derecha.
+                movements != null && isCurrentMonth && movementCounts[f.id] > 0
+                  ? `Al inicio: ${fmtMoney(balanceOfFund(f).opening, f.currency)}`
+                  : movements != null && balanceLabel && movementCounts[f.id] > 0
                   ? `${balanceLabel}: ${fmtMoney(currentBalances[f.id], f.currency)}`
                   : current != null
                     ? fundSubtitle(f)
@@ -638,7 +668,13 @@ export function BudgetView({
                       ? `Último saldo: ${fmtMoney(last.amount, f.currency)} (${monthLabelOf(last.month)})`
                       : "Sin saldo cargado"
               }
-              amount={amount != null ? fmtMoney(amount, f.currency) : undefined}
+              amount={
+                movements != null && isCurrentMonth && movementCounts[f.id] > 0
+                  ? fmtMoney(currentBalances[f.id], f.currency)
+                  : amount != null
+                    ? fmtMoney(amount, f.currency)
+                    : undefined
+              }
               onClick={() => setFundDetail(f)}
             />
           ))}
@@ -710,16 +746,25 @@ export function BudgetView({
           sign="−"
         />
         {expenses.map((r) => (
-          <LineRow
+          <ExpenseRow
             key={r.line.id}
             row={r}
-            sign="−"
+            past={month < currentMonthKey}
             categories={lineCategoriesLabel(r.line, categoryLabels, categoryParents)}
             pace={pace}
             onClick={() => editLine(r)}
           />
         ))}
         {debtsByPerson.length > 0 && <PeopleGroup groups={debtsByPerson} kind="debt" month={month} />}
+        {/* Lo gastado aparte: el total de arriba también cuenta lo
+            presupuestado que falta gastar. */}
+        <Row
+          label={`Gastaste en ${monthLabel.split(" ")[0].toLowerCase()}`}
+          subtitle={hasReserved ? "El total de arriba suma también lo que te queda por gastar" : undefined}
+          wrap
+          amount={fmtMoney(spentTotal)}
+          strong
+        />
       </BudgetSection>
 
       <BudgetSection title="Ahorro e inversiones">
@@ -1178,9 +1223,15 @@ function Row({
   strong,
   onClick,
   footer,
+  caption,
+  wrap,
 }: {
   label: string;
   subtitle?: string;
+  /** Debajo del monto ("te quedan", "gastaste"…). */
+  caption?: string;
+  /** El subtítulo entra completo, en más de una línea si hace falta. */
+  wrap?: boolean;
   /** Debajo del subtítulo (ej. la barra de lo gastado). */
   footer?: React.ReactNode;
   amount: string;
@@ -1201,7 +1252,7 @@ function Row({
           {label}
         </span>
         {subtitle && (
-          <span className="block truncate text-[12px] text-muted-foreground">{subtitle}</span>
+          <span className={cn("block text-[12px] text-muted-foreground", !wrap && "truncate")}>{subtitle}</span>
         )}
         {footer}
       </span>
@@ -1212,12 +1263,17 @@ function Row({
       )}
       <span
         className={cn(
-          "flex-shrink-0 text-[14px] tabular-nums",
+          "flex-shrink-0 text-right text-[14px] tabular-nums",
           strong ? "font-bold" : "font-semibold",
           negative ? "text-destructive" : "text-foreground"
         )}
       >
         {amount}
+        {caption && (
+          <span className={cn("block text-[11px] font-medium", !negative && "text-muted-foreground")}>
+            {caption}
+          </span>
+        )}
       </span>
     </>
   );
@@ -1254,39 +1310,91 @@ function LineRow({
   row,
   sign,
   pct,
-  categories,
-  pace,
   onClick,
 }: {
   row: BudgetRow;
   sign?: "+" | "−";
   pct?: number;
+  onClick: () => void;
+}) {
+  const usd = row.line.currency === "USD";
+  return (
+    <Row
+      label={row.line.name}
+      subtitle={usd ? `≈ ${fmtMoney(row.shownArs)}` : undefined}
+      amount={signed(fmtMoney(row.shown, row.line.currency), sign, row.shown === 0)}
+      negative={sign === "−" && row.shown !== 0}
+      pct={pct}
+      onClick={onClick}
+    />
+  );
+}
+
+/**
+ * Renglón de gasto. Con presupuesto: lo que queda (o lo que te pasaste) y
+ * cuánto va gastado. Sin presupuesto: lo gastado, nunca un restante en $0.
+ */
+function ExpenseRow({
+  row,
+  past,
+  categories,
+  pace,
+  onClick,
+}: {
+  row: BudgetRow;
+  /** Mes ya terminado. */
+  past: boolean;
   /** Las categorías que agrupa (si son varias). */
   categories?: string;
   /** Mes en curso: cuánto pasó (0–1), marcado en la barra. */
   pace?: number;
   onClick: () => void;
 }) {
-  const usd = row.line.currency === "USD";
-  const env = row.envelope;
-  // Un solo dato chico: las categorías (si son varias) o el equivalente en
-  // pesos. Lo gastado se ve en la barra y, al tocar, en el detalle.
-  const subtitle = [
-    categories ?? null,
-    usd ? `≈ ${fmtMoney(row.shownArs)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  // Gastos: lo que queda (presupuestado − tarjeta − gastado desde lugares).
+  const { currency } = row.line;
+  const { state, amount } = expenseStatus(row);
+  const budgeted = state === "left" || state === "over";
+  const progress = !budgeted
+    ? state === "spent"
+      ? "Sin presupuesto"
+      : "Sin gastos este mes"
+    : row.spent !== 0
+      ? `Gastaste ${fmtMoney(row.spent, currency)} de ${fmtMoney(row.planned, currency)}`
+      : past
+        ? "No gastaste nada"
+        : "Todavía no gastaste";
   return (
     <Row
       label={row.line.name}
-      subtitle={subtitle || undefined}
-      amount={signed(fmtMoney(row.shown, row.line.currency), sign, row.shown === 0)}
-      negative={sign === "−" && row.shown !== 0}
-      pct={pct}
+      subtitle={[
+        categories,
+        progress,
+        currency === "USD" && state === "left" ? `≈ ${fmtMoney(row.shownArs)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+      wrap
+      amount={state === "empty" ? "—" : fmtMoney(amount, currency)}
+      caption={
+        state === "left"
+          ? past
+            ? "te quedaron"
+            : "te quedan"
+          : state === "over"
+            ? "te pasaste"
+            : state === "spent"
+              ? "gastaste"
+              : undefined
+      }
+      negative={state === "over"}
       onClick={onClick}
-      footer={env && env.budget > 0 ? <SpendBar env={env} pace={pace} /> : undefined}
+      footer={
+        budgeted ? (
+          <SpendBar
+            env={{ budget: row.planned, spent: row.spent, planned: row.envelope?.planned ?? 0 }}
+            pace={pace}
+          />
+        ) : undefined
+      }
     />
   );
 }
@@ -1416,6 +1524,7 @@ function AdjustSheet({
                 </span>
               </>
             )}
+            {real != null && diff === 0 && " · Tu saldo ya está al día"}
           </p>
           <Button
             className="btn-glass-primary h-10 w-full"
@@ -1435,7 +1544,13 @@ function AdjustSheet({
  * Ámbar si con lo previsto te pasás; rojo si ya te pasaste. La rayita marca
  * cuánto pasó del mes en curso.
  */
-function SpendBar({ env, pace }: { env: NonNullable<BudgetRow["envelope"]>; pace?: number }) {
+function SpendBar({
+  env,
+  pace,
+}: {
+  env: Pick<NonNullable<BudgetRow["envelope"]>, "budget" | "spent" | "planned">;
+  pace?: number;
+}) {
   const spentPct = Math.min(100, (env.spent / env.budget) * 100);
   const plannedPct = Math.min(100 - spentPct, (env.planned / env.budget) * 100);
   const over = env.spent > env.budget;

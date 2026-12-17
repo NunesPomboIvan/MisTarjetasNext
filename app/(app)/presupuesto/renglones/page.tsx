@@ -40,6 +40,8 @@ export default async function BudgetLinesPage() {
     <div className="space-y-5">
       <SectionHeader title="Renglones" backHref="/presupuesto" />
       <BudgetLinesEditor
+        key={activeId ?? "all"}
+        titularId={activeId}
         lines={forActiveTitular((data ?? []) as BudgetLine[], titulares, activeId)}
         categories={(categories ?? []) as Category[]}
         canPickCategory={!categoryColumnError}

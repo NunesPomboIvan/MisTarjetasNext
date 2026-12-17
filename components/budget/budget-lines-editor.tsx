@@ -51,11 +51,14 @@ type Editing = { line: BudgetLine | null; kind: BudgetLineKind } | null;
 
 /** Los cambios se ven al instante (optimista); el refresh sincroniza atrás. */
 export function BudgetLinesEditor({
+  titularId,
   lines: serverLines,
   categories,
   canPickCategory,
   canPickMultiple,
 }: {
+  /** Titular activo: qué se ve en la tarjeta de Ahorro es de cada uno. */
+  titularId: string | null;
   lines: BudgetLine[];
   categories: Category[];
   /** false si falta la migración 0023 (categorías en el presupuesto). */
@@ -179,6 +182,7 @@ export function BudgetLinesEditor({
       })}
 
       <SavingsCardSection
+        titularId={titularId}
         allocations={lines.filter((l) => l.kind === "allocation")}
         onToggleLine={toggleSavings}
       />
@@ -201,16 +205,18 @@ export function BudgetLinesEditor({
 /**
  * Qué se ve en la tarjeta de Ahorro (arriba del presupuesto): los destinos se
  * guardan en el renglón (también cuentan para el total); Inversiones y Ahorro
- * se guardan en el dispositivo.
+ * se guardan en el dispositivo, por titular.
  */
 function SavingsCardSection({
+  titularId,
   allocations,
   onToggleLine,
 }: {
+  titularId: string | null;
   allocations: BudgetLine[];
   onToggleLine: (line: BudgetLine) => void;
 }) {
-  const { prefs, setPref } = useSavingsCardPrefs();
+  const { prefs, setPref } = useSavingsCardPrefs(titularId);
   const fixed: { key: keyof SavingsCardPrefs; name: string; detail: string }[] = [
     { key: "showInvestments", name: "Inversiones", detail: "Lo que sobra · en $" },
     { key: "showSavings", name: "Ahorro", detail: "El total · en US$" },

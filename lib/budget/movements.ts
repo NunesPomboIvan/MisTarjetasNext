@@ -17,6 +17,7 @@
  * `paidByLine`).
  */
 import type {
+  BudgetFund,
   BudgetFundBalance,
   BudgetLine,
   Currency,
@@ -166,6 +167,43 @@ export function fundBalance({
     source = before.length > 0 ? "carry" : "none";
   }
   return { opening, source, net, current: round2(opening + net) };
+}
+
+/**
+ * Dinero disponible hoy, en pesos: lo que hay en los lugares que cuentan
+ * para el mes, con los movimientos ya aplicados. Es sólo para mostrar: el
+ * presupuesto sigue partiendo del saldo con el que arrancó el mes.
+ *
+ * - Mes con saldos reales: el saldo de hoy de cada lugar cargado o con
+ *   movimientos en el mes.
+ * - Mes que arranca con el sobrante calculado: ese sobrante ± los
+ *   movimientos del mes.
+ */
+export function availableNow({
+  month,
+  funds,
+  balances,
+  movements,
+  opening,
+  rate,
+}: {
+  month: string;
+  funds: Pick<BudgetFund, "id" | "currency" | "in_budget">[];
+  balances: Pick<BudgetFundBalance, "fund_id" | "month" | "amount">[];
+  movements: MovementLike[];
+  opening: { amount: number; source: "real" | "carry" | "none" };
+  rate: number | null;
+}): number {
+  const carry = opening.source === "carry";
+  let total = carry ? opening.amount : 0;
+  for (const f of funds) {
+    if (f.in_budget === false) continue;
+    const inMonth = (x: { fund_id: string; month: string }) => x.fund_id === f.id && x.month === month;
+    if (!carry && !balances.some(inMonth) && !movements.some(inMonth)) continue;
+    const b = fundBalance({ fundId: f.id, month, balances, movements });
+    total += convertAmount(carry ? b.net : b.current, f.currency, "ARS", rate) ?? 0;
+  }
+  return round2(total);
 }
 
 /**

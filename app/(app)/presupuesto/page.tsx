@@ -369,6 +369,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
             note: m.note,
             created_at: m.created_at,
             label: labelOf(m),
+            bill: Boolean(m.bill_id),
             linked: Boolean(m.bill_id || m.card_id || m.loan_installment_id || m.credit_id),
             kindLabel: movementKindLabel(m.kind, m.line_id ? nameOf.lineKind.get(m.line_id) : null),
           }));
@@ -382,6 +383,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     <div className="space-y-5">
       {header}
       <BudgetView
+        titularId={activeTitularId}
         initialMonth={month}
         lines={allLines}
         values={(values ?? [])
