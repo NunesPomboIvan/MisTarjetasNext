@@ -143,22 +143,6 @@ export function expenseLeft({
   return Math.max(round2(planned - cardSpent - paid), 0);
 }
 
-/**
- * Cómo va un renglón de gasto: con presupuesto, lo que queda (o lo que te
- * pasaste); sin presupuesto, lo gastado.
- */
-export function expenseStatus(row: Pick<BudgetRow, "planned" | "spent">): {
-  state: "left" | "over" | "spent" | "empty";
-  /** El monto principal, siempre positivo salvo una devolución neta. */
-  amount: number;
-} {
-  if (row.planned > 0) {
-    const left = round2(row.planned - row.spent);
-    return left < 0 ? { state: "over", amount: -left } : { state: "left", amount: left };
-  }
-  return row.spent !== 0 ? { state: "spent", amount: row.spent } : { state: "empty", amount: 0 };
-}
-
 export function toArsAmount(amount: number, currency: Currency, rate: number | null): number {
   return currency === "USD" ? amount * (rate ?? 0) : amount;
 }

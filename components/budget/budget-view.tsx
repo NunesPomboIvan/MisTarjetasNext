@@ -51,7 +51,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { capitalize, cn, formatCurrency, formatDate } from "@/lib/utils";
-import { computeBudget, expenseStatus, type BudgetRow } from "@/lib/budget/calculate";
+import { computeBudget, type BudgetRow } from "@/lib/budget/calculate";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import {
@@ -749,7 +749,6 @@ export function BudgetView({
           <ExpenseRow
             key={r.line.id}
             row={r}
-            past={month < currentMonthKey}
             categories={lineCategoriesLabel(r.line, categoryLabels, categoryParents)}
             pace={pace}
             onClick={() => editLine(r)}
@@ -1223,13 +1222,10 @@ function Row({
   strong,
   onClick,
   footer,
-  caption,
   wrap,
 }: {
   label: string;
   subtitle?: string;
-  /** Debajo del monto ("te quedan", "gastaste"…). */
-  caption?: string;
   /** El subtítulo entra completo, en más de una línea si hace falta. */
   wrap?: boolean;
   /** Debajo del subtítulo (ej. la barra de lo gastado). */
@@ -1263,17 +1259,12 @@ function Row({
       )}
       <span
         className={cn(
-          "flex-shrink-0 text-right text-[14px] tabular-nums",
+          "flex-shrink-0 text-[14px] tabular-nums",
           strong ? "font-bold" : "font-semibold",
           negative ? "text-destructive" : "text-foreground"
         )}
       >
         {amount}
-        {caption && (
-          <span className={cn("block text-[11px] font-medium", !negative && "text-muted-foreground")}>
-            {caption}
-          </span>
-        )}
       </span>
     </>
   );
@@ -1331,19 +1322,16 @@ function LineRow({
 }
 
 /**
- * Renglón de gasto. Con presupuesto: lo que queda (o lo que te pasaste) y
- * cuánto va gastado. Sin presupuesto: lo gastado, nunca un restante en $0.
+ * Renglón de gasto: a la derecha, siempre lo que queda por gastar; debajo
+ * del nombre, lo gastado en el mes (tarjeta + desde lugares).
  */
 function ExpenseRow({
   row,
-  past,
   categories,
   pace,
   onClick,
 }: {
   row: BudgetRow;
-  /** Mes ya terminado. */
-  past: boolean;
   /** Las categorías que agrupa (si son varias). */
   categories?: string;
   /** Mes en curso: cuánto pasó (0–1), marcado en la barra. */
@@ -1351,50 +1339,22 @@ function ExpenseRow({
   onClick: () => void;
 }) {
   const { currency } = row.line;
-  const { state, amount } = expenseStatus(row);
-  const budgeted = state === "left" || state === "over";
-  const progress = !budgeted
-    ? state === "spent"
-      ? "Sin presupuesto"
-      : "Sin gastos este mes"
-    : row.spent !== 0
-      ? `Gastaste ${fmtMoney(row.spent, currency)} de ${fmtMoney(row.planned, currency)}`
-      : past
-        ? "No gastaste nada"
-        : "Todavía no gastaste";
+  const env = row.envelope;
+  const subtitle = [
+    row.spent !== 0 ? `Gastaste ${fmtMoney(row.spent, currency)}` : null,
+    categories,
+    currency === "USD" ? `≈ ${fmtMoney(row.shownArs)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Row
       label={row.line.name}
-      subtitle={[
-        categories,
-        progress,
-        currency === "USD" && state === "left" ? `≈ ${fmtMoney(row.shownArs)}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      wrap
-      amount={state === "empty" ? "—" : fmtMoney(amount, currency)}
-      caption={
-        state === "left"
-          ? past
-            ? "te quedaron"
-            : "te quedan"
-          : state === "over"
-            ? "te pasaste"
-            : state === "spent"
-              ? "gastaste"
-              : undefined
-      }
-      negative={state === "over"}
+      subtitle={subtitle || undefined}
+      amount={signed(fmtMoney(row.shown, currency), "−", row.shown === 0)}
+      negative={row.shown !== 0}
       onClick={onClick}
-      footer={
-        budgeted ? (
-          <SpendBar
-            env={{ budget: row.planned, spent: row.spent, planned: row.envelope?.planned ?? 0 }}
-            pace={pace}
-          />
-        ) : undefined
-      }
+      footer={env && env.budget > 0 ? <SpendBar env={env} pace={pace} /> : undefined}
     />
   );
 }
@@ -1544,13 +1504,7 @@ function AdjustSheet({
  * Ámbar si con lo previsto te pasás; rojo si ya te pasaste. La rayita marca
  * cuánto pasó del mes en curso.
  */
-function SpendBar({
-  env,
-  pace,
-}: {
-  env: Pick<NonNullable<BudgetRow["envelope"]>, "budget" | "spent" | "planned">;
-  pace?: number;
-}) {
+function SpendBar({ env, pace }: { env: NonNullable<BudgetRow["envelope"]>; pace?: number }) {
   const spentPct = Math.min(100, (env.spent / env.budget) * 100);
   const plannedPct = Math.min(100 - spentPct, (env.planned / env.budget) * 100);
   const over = env.spent > env.budget;

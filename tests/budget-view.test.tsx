@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { BudgetView, type BudgetMovement } from "@/components/budget/budget-view";
-import { expenseStatus } from "@/lib/budget/calculate";
 import { availableNow } from "@/lib/budget/movements";
 import { useSavingsCardPrefs } from "@/lib/budget/savings-card-prefs";
 import type { BudgetFund, BudgetLine } from "@/lib/supabase/database.types";
@@ -53,8 +52,8 @@ describe("Presupuesto: gastado y disponible", () => {
     expect(rowOf("Dinero disponible")).toContain("4.097,85");
     expect(rowOf("Dinero disponible")).not.toContain("84.097,85");
     expect(rowOf("Mercado Pago")).toMatch(/Al inicio: \$ ?84\.097,85\$ ?4\.097,85/);
-    expect(rowOf("Ivone")).toMatch(/Sin presupuesto\$ ?80\.000,00gastaste/);
-    expect(rowOf("Obra Social")).toContain("Sin gastos este mes—");
+    expect(rowOf("Ivone")).toMatch(/^IvoneGastaste \$ ?80\.000,00\$ ?0,00$/);
+    expect(rowOf("Obra Social")).toMatch(/^Obra Social\$ ?0,00$/);
     expect(rowOf("Gastaste en diciembre")).toContain("80.000,00");
   });
 
@@ -63,9 +62,9 @@ describe("Presupuesto: gastado y disponible", () => {
       [line("a", "Psicóloga", 50000), line("b", "Obra Social", 90000), line("c", "Comida", 10000)],
       [pay("1", "a", 30000), pay("2", "c", 12000)]
     );
-    expect(rowOf("Psicóloga")).toMatch(/Gastaste \$ ?30\.000,00 de \$ ?50\.000,00\$ ?20\.000,00te quedan/);
-    expect(rowOf("Obra Social")).toMatch(/Todavía no gastaste\$ ?90\.000,00te quedan/);
-    expect(rowOf("Comida")).toMatch(/2\.000,00te pasaste/);
+    expect(rowOf("Psicóloga")).toMatch(/Gastaste \$ ?30\.000,00− \$ ?20\.000,00$/);
+    expect(rowOf("Obra Social")).toMatch(/^Obra Social− \$ ?90\.000,00$/);
+    expect(rowOf("Comida")).toMatch(/Gastaste \$ ?12\.000,00\$ ?0,00$/);
   });
 
   it("lo gastado suma tarjetas y servicios sin contar dos veces el resumen", () => {
@@ -91,13 +90,6 @@ describe("Presupuesto: gastado y disponible", () => {
     fireEvent.change(dialog.getByRole("textbox"), { target: { value: "4.097,86" } });
     expect(dialog.queryByText(/Tu saldo ya está al día/)).toBeNull();
     expect(dialog.getByRole("button", { name: "Guardar ajuste" })).toBeEnabled();
-  });
-});
-
-describe("expenseStatus", () => {
-  it("sin presupuesto ni gastos no muestra un restante", () => {
-    expect(expenseStatus({ planned: 0, spent: 0 })).toEqual({ state: "empty", amount: 0 });
-    expect(expenseStatus({ planned: 100, spent: 100 })).toEqual({ state: "left", amount: 0 });
   });
 });
 
