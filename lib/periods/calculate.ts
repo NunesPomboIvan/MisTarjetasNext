@@ -40,8 +40,20 @@ import { es } from "date-fns/locale";
 // Crear un Intl.DateTimeFormat es caro (~ms) y nowAr() se llama por cada
 // gasto × período: se crea una sola vez.
 let arFormatter: Intl.DateTimeFormat | null = null;
+// La hora de Argentina tiene resolución de segundos: dentro del mismo segundo
+// se reusa (formatToParts es lo más caro de armar un período y se llama
+// cientos de veces por pantalla). Se devuelve una copia: nadie comparte el Date.
+let nowArCache: { second: number; time: number } | null = null;
 
 function nowAr(): Date {
+  const second = Math.floor(Date.now() / 1000);
+  if (nowArCache?.second !== second) {
+    nowArCache = { second, time: computeNowAr().getTime() };
+  }
+  return new Date(nowArCache.time);
+}
+
+function computeNowAr(): Date {
   arFormatter ??= new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/Argentina/Buenos_Aires",
     year: "numeric",
@@ -186,11 +198,24 @@ export function addMonthsToKey(key: string, months: number): string {
   return keyOf(Math.floor(total / 12), (total % 12) + 1);
 }
 
+/**
+ * Índice absoluto de mes de una clave (año × 12 + mes). Se consulta por cada
+ * gasto × período: se cachea por clave (son pocas: una por mes).
+ */
+const monthIndexByKey = new Map<string, number>();
+function monthIndexOfKey(key: string): number {
+  let idx = monthIndexByKey.get(key);
+  if (idx === undefined) {
+    const { year, month } = parseKey(key);
+    idx = year * 12 + month;
+    monthIndexByKey.set(key, idx);
+  }
+  return idx;
+}
+
 /** Diferencia en meses entre dos claves: monthsBetweenKeys("2026-03", "2026-05") = 2 */
 function monthsBetweenKeys(from: string, to: string): number {
-  const a = parseKey(from);
-  const b = parseKey(to);
-  return (b.year - a.year) * 12 + (b.month - a.month);
+  return monthIndexOfKey(to) - monthIndexOfKey(from);
 }
 
 /**
@@ -281,11 +306,25 @@ function buildPeriod(
     status = "current";
   }
 
-  // Label en español con primera letra mayúscula
-  const rawLabel = format(closeDate, "MMMM yyyy", { locale: es });
-  const label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+  const label = periodLabel(key, closeDate);
 
   return { start, end, due, status, label, key, card };
+}
+
+/**
+ * Label en español con primera letra mayúscula ("Marzo 2026"). Sólo depende
+ * del mes y el año de cierre: se cachea por clave (formatear con locale es lo
+ * más caro de armar un período).
+ */
+const labelByKey = new Map<string, string>();
+function periodLabel(key: string, closeDate: Date): string {
+  let label = labelByKey.get(key);
+  if (label === undefined) {
+    const rawLabel = format(closeDate, "MMMM yyyy", { locale: es });
+    label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+    labelByKey.set(key, label);
+  }
+  return label;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -338,12 +377,11 @@ export function getPeriodByKey(card: CardForPeriod, key: string): Period {
  * offsetMonths = +1 → período siguiente
  */
 export function getPeriodByOffset(card: CardForPeriod, offsetMonths: number): Period {
-  const current = getCurrentPeriod(card);
-  const [yearStr, monthStr] = current.key.split("-");
-  const base = new Date(parseInt(yearStr), parseInt(monthStr) - 1, 1);
-  const target = addMonths(base, offsetMonths);
-
-  return buildPeriod(card, target.getFullYear(), target.getMonth() + 1, nowAr());
+  // Sólo hace falta el mes de cierre del período actual (no armarlo entero).
+  const now = nowAr();
+  const current = closeMonthForDate(card, now);
+  const total = current.year * 12 + (current.month - 1) + offsetMonths;
+  return buildPeriod(card, Math.floor(total / 12), (total % 12) + 1, now);
 }
 
 /**

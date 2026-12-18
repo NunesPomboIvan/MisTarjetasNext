@@ -361,12 +361,27 @@ export function matchBillExpenses({
   const familyOf = (cat: string | null | undefined) => categoryRoot(cat, parentOf);
   const sameFamily = (a: string | null | undefined, b: string | null | undefined) =>
     familyOf(a) === familyOf(b);
+  // Cada nombre se normaliza una sola vez: se compara cada servicio contra
+  // todos los consumos (antes eran ~800k normalizaciones por pantalla).
+  const normalized = new Map<string, string>();
+  const norm = (s: string) => {
+    let n = normalized.get(s);
+    if (n === undefined) {
+      n = normalizeName(s);
+      normalized.set(s, n);
+    }
+    return n;
+  };
   const sameName = (a: string, b: string) => {
-    const x = normalizeName(a);
-    return x !== "" && x === normalizeName(b);
+    const x = norm(a);
+    return x !== "" && x === norm(b);
   };
   const byCard = new Map<string, LinkableExpense[]>();
-  for (const e of expenses) byCard.set(e.card_id, [...(byCard.get(e.card_id) ?? []), e]);
+  for (const e of expenses) {
+    const list = byCard.get(e.card_id);
+    if (list) list.push(e);
+    else byCard.set(e.card_id, [e]);
+  }
 
   // Candidatos de cada servicio en su tarjeta (pasos 2 y 3): una sola vez.
   const candidates = new Map<string, LinkableExpense[]>();
@@ -418,10 +433,21 @@ export function matchBillExpenses({
     }
   );
 
-  // 4. Otra tarjeta: nombre igual, misma familia y mismo mes.
+  // 4. Otra tarjeta: nombre igual, misma familia y mismo mes. Los
+  // candidatos sólo dependen del servicio: se buscan una vez por servicio.
+  const otherCardCandidates = new Map<string, LinkableExpense[]>();
   step(
     withCard,
-    (o) => expenses.filter((e) => e.card_id !== o.bill.card_id && sameName(o.bill.name, e.description)),
+    (o) => {
+      let list = otherCardCandidates.get(o.bill.id);
+      if (!list) {
+        list = expenses.filter(
+          (e) => e.card_id !== o.bill.card_id && sameName(o.bill.name, e.description)
+        );
+        otherCardCandidates.set(o.bill.id, list);
+      }
+      return list;
+    },
     (o, e) => inMonth(o, e) && sameFamily(e.category_id, o.bill.category_id)
   );
 

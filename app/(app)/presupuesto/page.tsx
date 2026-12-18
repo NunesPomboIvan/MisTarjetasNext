@@ -103,23 +103,20 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     data: { user },
   } = await supabase.auth.getUser();
   const userId = user!.id;
-  const { titulares, activeId: activeTitularId, active: activeTitular } = await resolveTitulares();
-
-  let cardsQuery = supabase.from("cards").select("*").eq("user_id", userId).eq("archived", false);
-  if (activeTitularId) cardsQuery = cardsQuery.eq("titular_id", activeTitularId);
-  let loansQuery = supabase.from("loans").select("*").eq("user_id", userId).eq("archived", false);
-  if (activeTitularId) loansQuery = loansQuery.eq("titular_id", activeTitularId);
-
+  // Todo en una sola tanda: los titulares se resuelven junto con el resto y
+  // las tarjetas/préstamos se filtran por titular acá (antes esperaban a los
+  // titulares: una ida y vuelta más a Supabase antes de empezar).
   const [
+    { titulares, activeId: activeTitularId, active: activeTitular },
     { data: lines, error: linesError },
     { data: values },
     { data: monthRows },
     { data: credits },
     { data: creditPayments },
     globalRate,
-    { data: cards },
+    { data: allCards },
     { data: expenses },
-    { data: loans },
+    { data: allLoans },
     { data: installments },
     { data: bills },
     { data: billPayments },
@@ -130,6 +127,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     movements,
     { data: investmentNames },
   ] = await Promise.all([
+    resolveTitulares(),
     supabase.from("budget_lines").select("*").eq("user_id", userId).order("sort_order"),
     // Todos los meses de una vez: el cambio de mes se resuelve en el cliente
     // sin volver al servidor.
@@ -139,9 +137,9 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Sin la migración 0019 no existe: data null → sin meses cobrados.
     supabase.from("credit_payments").select("credit_id, month, collected_date").eq("user_id", userId),
     getGlobalExchangeRate(),
-    cardsQuery,
+    supabase.from("cards").select("*").eq("user_id", userId).eq("archived", false),
     supabase.from("expenses").select("*").eq("user_id", userId),
-    loansQuery,
+    supabase.from("loans").select("*").eq("user_id", userId).eq("archived", false),
     supabase.from("loan_installments").select("*").eq("user_id", userId),
     // Servicios de Vencimientos (para los renglones conectados a categorías).
     supabase.from("bills").select("*").eq("user_id", userId),
@@ -169,6 +167,11 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     // Nombres de las inversiones: para los aportes del historial de un lugar.
     supabase.from("investments").select("id, name").eq("user_id", userId),
   ]);
+
+  const ofActiveTitular = <T extends { titular_id: string | null }>(rows: T[] | null) =>
+    activeTitularId ? (rows ?? []).filter((r) => r.titular_id === activeTitularId) : rows;
+  const cards = ofActiveTitular(allCards);
+  const loans = ofActiveTitular(allLoans);
 
   const header = (
     // Es el inicio: saludo + titular, sin título ni flecha de volver. Va en
