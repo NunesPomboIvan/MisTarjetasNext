@@ -1,5 +1,6 @@
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
+import { cachingFetch } from "./read-cache";
 
 /**
  * UUID fijo para el "usuario" único en uso personal sin login.
@@ -21,6 +22,8 @@ export async function createClient() {
         persistSession: false,
         autoRefreshToken: false,
       },
+      // Lecturas cacheadas hasta la próxima escritura (ver read-cache.ts).
+      global: { fetch: cachingFetch },
     }
   );
 

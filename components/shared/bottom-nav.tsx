@@ -161,6 +161,9 @@ function NavLink({
   return (
     <GuardedLink
       href={item.href}
+      // Al apoyar el dedo (o pasar el mouse) pide la pantalla con sus datos,
+      // no sólo el skeleton. Ver experimental.dynamicOnHover en next.config.
+      unstable_dynamicOnHover
       className={cn(
         "tap-target flex flex-1 flex-col items-center justify-center gap-1 px-1 py-1 transition-colors duration-200",
         isActive ? "text-primary" : "text-muted-foreground"
