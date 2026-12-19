@@ -3,6 +3,15 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   experimental: {
     // Server Actions están habilitadas por default en Next 14+
+    // Los links de la barra de abajo (unstable_dynamicOnHover) piden la
+    // pantalla completa al apoyar el dedo o pasar el mouse, no sólo el
+    // skeleton: al soltar ya está y el skeleton no llega a mostrarse.
+    dynamicOnHover: true,
+    // Una pantalla precargada se reutiliza hasta 30 s (el mínimo; el default
+    // son 5 min). Cualquier escritura desde la app igual la descarta al
+    // instante: la acción toca la cookie de versión de datos y Next vacía
+    // toda la caché de precarga del cliente.
+    staleTimes: { static: 30 },
   },
   images: {
     formats: ["image/avif", "image/webp"],
