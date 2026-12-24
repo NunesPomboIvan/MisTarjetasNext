@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { AmountInput } from "./amount-input";
 import { InstallmentPresets } from "./installment-presets";
 import { FIELD_CARD, FIELD_ROW } from "@/components/shared/field-styles";
-import { personKey, splitShares, type SplitPerson } from "@/lib/credits/split";
+import { personKey, splitShares, withPendingPerson, type SplitPerson } from "@/lib/credits/split";
 import { splitInstallments } from "@/lib/credits/validate";
 import { cn, formatCurrency } from "@/lib/utils";
 import type { Currency } from "@/lib/supabase/database.types";
@@ -16,6 +16,8 @@ import type { Currency } from "@/lib/supabase/database.types";
 export interface ExpenseSplitValue {
   /** Con quiénes se divide (vacío = no se divide). */
   people: SplitPerson[];
+  /** Nombre escrito y todavía sin agregar: al guardar cuenta como una persona más. */
+  pendingName: string;
   /** Mi parte se descuenta y no se carga como crédito. */
   includeMe: boolean;
   /** Cuotas del crédito (null = las mismas que el consumo). */
@@ -73,7 +75,9 @@ export function ExpenseSplit({
   currency: Currency;
 }) {
   const [open, setOpen] = React.useState(value.people.length > 0);
-  const [newName, setNewName] = React.useState("");
+  const newName = value.pendingName;
+  // Con el nombre a medio agregar incluido: es lo que se va a guardar.
+  const allPeople = withPendingPerson(value.people, newName, people, otherTitulares);
   const same = (a: string, b: string) => personKey(a) === personKey(b);
   const isPicked = (name: string) => value.people.some((p) => same(p.debtor, name));
 
@@ -97,16 +101,12 @@ export function ExpenseSplit({
       toast.error(`${name} ya está en la lista`);
       return;
     }
-    // Si ya existe (titular o persona cargada), se elige esa.
-    const titular = otherTitulares.find((t) => same(t.name, name));
-    const known = people.find((p) => same(p, name));
-    toggle(titular ? { debtor: titular.name, counterpartTitularId: titular.id } : { debtor: known ?? name });
-    setNewName("");
+    onChange({ ...value, people: allPeople, pendingName: "" });
   }
 
   function close() {
     setOpen(false);
-    onChange({ ...value, people: [] });
+    onChange({ ...value, people: [], pendingName: "" });
   }
 
   // Nombres nuevos (todavía no tienen créditos): también se muestran como chip.
@@ -115,11 +115,11 @@ export function ExpenseSplit({
     .map((p) => p.debtor);
   // Cuotas del crédito: las del consumo, salvo que se elijan otras.
   const n = Math.max(1, value.installments ?? (installments || 1));
-  const share = personShare(value, total);
+  const share = personShare({ ...value, people: allPeople }, total);
   const autoPer = share != null ? splitInstallments(share, n)[0] : null;
   const per = value.perInstallment ?? autoPer;
   const creditTotal = value.perInstallment != null ? value.perInstallment * n : share;
-  const error = expenseSplitError({ ...value, installments: n }, total);
+  const error = expenseSplitError({ ...value, people: allPeople, installments: n }, total);
 
   const chip = (on: boolean) =>
     cn(
@@ -193,7 +193,7 @@ export function ExpenseSplit({
           maxLength={40}
           placeholder="Agregar otra persona"
           aria-label="Agregar otra persona"
-          onChange={(e) => setNewName(e.target.value)}
+          onChange={(e) => onChange({ ...value, pendingName: e.target.value })}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -224,7 +224,7 @@ export function ExpenseSplit({
         <span className="text-[11px] text-muted-foreground">(mi parte no se carga)</span>
       </label>
 
-      {value.people.length > 0 && (
+      {allPeople.length > 0 && (
         <div className="space-y-2 border-t border-border/60 pt-2.5">
           <p className="text-[11px] font-semibold text-muted-foreground">Cuotas del crédito</p>
           <InstallmentPresets
@@ -258,7 +258,7 @@ export function ExpenseSplit({
             share != null &&
             creditTotal != null && (
               <p className="text-[11px] text-muted-foreground">
-                {value.people.length === 1 ? "Te debe" : "Cada uno te debe"}{" "}
+                {allPeople.length === 1 ? `${allPeople[0].debtor} te debe` : "Cada uno te debe"}{" "}
                 <span className="font-semibold text-foreground">{formatCurrency(creditTotal, currency)}</span>
                 {n > 1 && per != null && (
                   <>

@@ -18,6 +18,29 @@ export interface SplitPerson {
 export const personKey = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
 
 /**
+ * Suma a `people` el nombre que quedó escrito en "Agregar otra persona" sin
+ * tocar el "+": si no, se perdía en silencio al guardar. Si ya existe (titular
+ * o persona cargada) se usa esa; si ya está elegida o está vacío, no cambia.
+ */
+export function withPendingPerson(
+  people: SplitPerson[],
+  pendingName: string,
+  known: string[],
+  otherTitulares: { id: string; name: string }[]
+): SplitPerson[] {
+  const name = pendingName.trim().replace(/\s+/g, " ");
+  const key = personKey(name);
+  if (!key || people.some((p) => personKey(p.debtor) === key)) return people;
+  const titular = otherTitulares.find((t) => personKey(t.name) === key);
+  return [
+    ...people,
+    titular
+      ? { debtor: titular.name, counterpartTitularId: titular.id }
+      : { debtor: known.find((p) => personKey(p) === key) ?? name },
+  ];
+}
+
+/**
  * Reparte `total` en `parts` partes iguales, en centavos; el sobrante del
  * redondeo va a la última, así la suma da exacto.
  */

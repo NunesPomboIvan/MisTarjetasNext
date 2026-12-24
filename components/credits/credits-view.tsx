@@ -41,7 +41,7 @@ import {
 } from "@/components/ui/sheet";
 import { toArsAmount } from "@/lib/budget/calculate";
 import { splitInstallments, validateCreditInput } from "@/lib/credits/validate";
-import { personKey, splitCreditInput, splitShares, validateSplit, type SplitPerson } from "@/lib/credits/split";
+import { personKey, splitCreditInput, splitShares, validateSplit, withPendingPerson, type SplitPerson } from "@/lib/credits/split";
 import type { TitularCredit } from "@/lib/credits/titular";
 import { shiftMonthKey } from "@/lib/vencimientos";
 import { parseLocalDate } from "@/lib/periods/calculate";
@@ -998,6 +998,8 @@ function CreditSheet({
         : [...prev, p]
     );
   }
+  // Con el nombre que quedó escrito sin tocar el "+": es lo que se guarda.
+  const allSplitPeople = withPendingPerson(splitPeople, newName, people, otherTitulares);
   function addName() {
     const name = newName.trim().replace(/\s+/g, " ");
     if (!name) return;
@@ -1009,20 +1011,15 @@ function CreditSheet({
       toast.error(`${name} ya está en la lista`);
       return;
     }
-    // Si ya existe (titular o persona cargada), se elige esa.
-    const titular = otherTitulares.find((t) => samePerson(t.name, name));
-    const known = people.find((p) => samePerson(p, name));
-    togglePerson(
-      titular ? { debtor: titular.name, counterpartTitularId: titular.id } : { debtor: known ?? name }
-    );
+    setSplitPeople(allSplitPeople);
     setNewName("");
   }
   // Nombres nuevos agregados al dividir (no están en la lista de personas).
   const extraNames = splitPeople.filter(
     (p) => !p.counterpartTitularId && !people.some((x) => samePerson(x, p.debtor))
   );
-  const splitInputs = splitting ? splitCreditInput(payload, splitPeople, includeMe) : [];
-  const participants = splitPeople.length + (includeMe ? 1 : 0);
+  const splitInputs = splitting ? splitCreditInput(payload, allSplitPeople, includeMe) : [];
+  const participants = allSplitPeople.length + (includeMe ? 1 : 0);
   // Parte de cada uno del monto cargado (total, por cuota o por mes).
   const shares = splitting && form.amount > 0 && participants >= 2 ? splitShares(form.amount, participants) : [];
   const chip = (on: boolean) =>
@@ -1035,7 +1032,7 @@ function CreditSheet({
 
   function save() {
     if (splitting) {
-      const invalid = validateSplit(payload, splitPeople, includeMe);
+      const invalid = validateSplit(payload, allSplitPeople, includeMe);
       if (invalid) {
         toast.error(invalid);
         return;
@@ -1504,11 +1501,11 @@ function CreditSheet({
                 Entre {participants}
                 {includeMe ? " (vos incluido)" : ""}:{" "}
                 <span className="font-semibold text-foreground">
-                  {splitPeople.length === 1 ? "te debe" : "cada uno te debe"} {formatCurrency(shares[0], form.currency)}
+                  {allSplitPeople.length === 1 ? "te debe" : "cada uno te debe"} {formatCurrency(shares[0], form.currency)}
                   {byTotal ? ` en ${n} cuotas` : multi ? " por cuota" : monthly ? " por mes" : ""}
                 </span>
                 {!includeMe && shares[0] !== shares[shares.length - 1]
-                  ? ` (${splitPeople[splitPeople.length - 1].debtor.trim()}: ${formatCurrency(shares[shares.length - 1], form.currency)})`
+                  ? ` (${allSplitPeople[allSplitPeople.length - 1].debtor.trim()}: ${formatCurrency(shares[shares.length - 1], form.currency)})`
                   : ""}
                 .
                 {includeMe ? ` Tu parte (${formatCurrency(shares[shares.length - 1], form.currency)}) no se cuenta.` : ""}
