@@ -16,6 +16,7 @@ import {
 import { createExpense } from "@/actions/expenses";
 import { createExpenseSplitCredits } from "@/actions/credits";
 import type { SplitPeopleOptions } from "@/lib/credits/people";
+import { withPendingPerson } from "@/lib/credits/split";
 import { ExpenseSplit, expenseSplitError, type ExpenseSplitValue } from "./expense-split";
 import { createCategory } from "@/actions/categories";
 import { useLastCard } from "@/lib/hooks/use-last-card";
@@ -168,6 +169,7 @@ export function NewExpenseHero({
   // Dividir el consumo con otras personas: a cada una se le carga un crédito.
   const [split, setSplit] = React.useState<ExpenseSplitValue>({
     people: [],
+    pendingName: "",
     includeMe: true,
     installments: null,
     perInstallment: null,
@@ -305,6 +307,13 @@ export function NewExpenseHero({
   const finalPrice = totalAmount ? Math.max(0, totalAmount - discountCalc) : 0;
   // Se divide un consumo en cuotas o único (no un fijo mensual ni una devolución).
   const canSplit = !!splitOptions && !recurring && (totalAmount ?? 0) >= 0;
+  // Incluye el nombre que quedó escrito sin tocar el "+".
+  const splitPeople = withPendingPerson(
+    split.people,
+    split.pendingName,
+    splitOptions?.people ?? [],
+    splitOptions?.otherTitulares ?? []
+  );
 
   // Auto-cálculo del monto por cuota
   React.useEffect(() => {
@@ -345,7 +354,7 @@ export function NewExpenseHero({
     // Dividido: las cuotas del crédito no pueden pasarse de la parte de cada uno.
     if (canSplit) {
       const splitError = expenseSplitError(
-        { ...split, installments: split.installments ?? (data.installments ?? 1) },
+        { ...split, people: splitPeople, installments: split.installments ?? (data.installments ?? 1) },
         discountActive ? finalPrice : data.total_amount
       );
       if (splitError) {
@@ -380,7 +389,7 @@ export function NewExpenseHero({
         setSavedOk(true);
         // Dividido: un crédito por persona con su parte, en las mismas cuotas.
         const splitTotal = discountActive ? finalPrice : payload.total_amount;
-        if (canSplit && split.people.length > 0 && splitTotal > 0) {
+        if (canSplit && splitPeople.length > 0 && splitTotal > 0) {
           const r = await createExpenseSplitCredits({
             cardId: payload.card_id,
             expenseDate: payload.expense_date,
@@ -390,14 +399,14 @@ export function NewExpenseHero({
             total: splitTotal,
             installments: split.installments ?? payload.installments ?? 1,
             perInstallment: split.perInstallment,
-            people: split.people,
+            people: splitPeople,
             includeMe: split.includeMe,
           });
           if (r.success) {
             toast.success(
-              split.people.length === 1
-                ? `Consumo registrado y crédito cargado a ${split.people[0].debtor}`
-                : `Consumo registrado y créditos cargados a ${split.people.length} personas`
+              splitPeople.length === 1
+                ? `Consumo registrado y crédito cargado a ${splitPeople[0].debtor}`
+                : `Consumo registrado y créditos cargados a ${splitPeople.length} personas`
             );
           } else {
             toast.error(`Consumo registrado, pero no se cargaron los créditos: ${r.error}`);
