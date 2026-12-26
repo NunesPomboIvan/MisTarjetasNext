@@ -192,6 +192,43 @@ export function formatAmountInput(raw: string): string {
 }
 
 /**
+ * Igual que formatAmountInput pero para lo que se va tipeando sobre un texto ya
+ * formateado (`prev`). Si `prev` tenía puntos, son de miles: sin esto, borrar el
+ * último dígito de "1.256" deja "1.25" y se leería como 1,25.
+ */
+export function formatTypedAmount(raw: string, prev: string): string {
+  const ourDots = prev.includes(".") && !raw.includes(",");
+  return formatAmountInput(ourDots ? raw.replace(/\./g, "") : raw);
+}
+
+/**
+ * Dónde dejar el cursor después de formatear: `caret` es la posición en lo
+ * tipeado (`raw`) y el resultado, la posición equivalente en `formatted`.
+ */
+export function amountCaret(raw: string, caret: number, formatted: string): number {
+  const digits = (s: string) => s.replace(/\D/g, "").length;
+  const comma = formatted.indexOf(",");
+  const rawComma =
+    comma === -1 ? -1 : raw.includes(",") ? raw.lastIndexOf(",") : raw.lastIndexOf(".");
+
+  // En los decimales: misma cantidad de dígitos después de la coma.
+  if (rawComma > -1 && caret > rawComma) {
+    return Math.min(comma + 1 + digits(raw.slice(rawComma + 1, caret)), formatted.length);
+  }
+
+  // En la parte entera: misma cantidad de dígitos hasta la coma (los puntos de
+  // miles se cuentan desde ahí).
+  const after = digits(raw.slice(caret, rawComma > -1 ? rawComma : undefined));
+  const min = formatted.startsWith("-") && raw.slice(0, caret).includes("-") ? 1 : 0;
+  let pos = comma > -1 ? comma : formatted.length;
+  for (let left = after; left > 0 && pos > min; pos--) {
+    if (formatted[pos - 1] !== ".") left--;
+  }
+  // Junto a un punto de miles, del lado izquierdo: así se puede seguir borrando.
+  return formatted[pos - 1] === "." ? pos - 1 : pos;
+}
+
+/**
  * Convierte un input formateado al estilo argentino a número
  */
 export function unformatAmount(formatted: string): number {

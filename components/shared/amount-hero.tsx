@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { useAmountTyping } from "@/components/shared/use-amount-typing";
 import { cn, formatAmountInput, unformatAmount } from "@/lib/utils";
 
 interface AmountHeroProps {
@@ -67,6 +68,8 @@ export function HeroAmountInput({ value, onChange, invalid, readOnly, prefix = "
         )
   );
 
+  const typeAmount = useAmountTyping(display, setDisplay);
+
   // Sync con cambios externos (ej: reset). En modo sólo lectura (o al entrar /
   // salir de él) el valor externo manda siempre, incluso vacío.
   const [prev, setPrev] = React.useState({ value, readOnly });
@@ -83,30 +86,7 @@ export function HeroAmountInput({ value, onChange, invalid, readOnly, prefix = "
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const raw = e.target.value;
-    // When the display contains thousands-separator dots (e.g. "1.256"), the browser
-    // includes them in e.target.value (e.g. "1.2565" after typing "5"). A single dot
-    // would be misread as a decimal separator. Strip our formatting dots first.
-    const commaIdx = raw.indexOf(",");
-    let cleaned: string;
-    if (commaIdx >= 0) {
-      // Decimal comma present → all dots before it are thousands seps
-      cleaned = raw.slice(0, commaIdx).replace(/\./g, "") + raw.slice(commaIdx);
-    } else {
-      const dotCount = (raw.match(/\./g) ?? []).length;
-      if (dotCount > 1) {
-        // Multiple dots → all thousands seps
-        cleaned = raw.replace(/\./g, "");
-      } else if (dotCount === 1 && display.includes(".")) {
-        // Single dot and we already had a thousands dot → strip it
-        cleaned = raw.replace(/\./g, "");
-      } else {
-        // No dot, or user just typed a decimal dot → pass through (formatAmountInput handles it)
-        cleaned = raw;
-      }
-    }
-    const next = formatAmountInput(cleaned);
-    setDisplay(next);
+    const next = typeAmount(e);
     const parsed = unformatAmount(next);
     onChange(next === "" || next === "-" ? undefined : parsed);
   }
