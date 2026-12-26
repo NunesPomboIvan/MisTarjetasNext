@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Input } from "@/components/ui/input";
+import { useAmountTyping } from "@/components/shared/use-amount-typing";
 import { cn, formatAmountInput, unformatAmount } from "@/lib/utils";
 
 interface AmountInputProps {
@@ -51,6 +52,8 @@ export function AmountInput({
     value == null || value === 0 ? "" : formatAmountInput(String(value).replace(".", ","))
   );
 
+  const typeAmount = useAmountTyping(display, setDisplay);
+
   // Sincronización con cambios externos del valor (ej: auto-cálculo de cuota).
   // Patrón "setState during render" (React 19) en lugar de useEffect, para evitar
   // renders en cascada y cumplir react-hooks/set-state-in-effect.
@@ -64,8 +67,7 @@ export function AmountInput({
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const next = formatAmountInput(e.target.value);
-    setDisplay(next);
+    const next = typeAmount(e);
     const parsed = unformatAmount(next);
     onChange(next === "" || next === "-" ? undefined : parsed);
   }
