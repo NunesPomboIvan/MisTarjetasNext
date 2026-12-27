@@ -1,5 +1,6 @@
 import { SectionHeader } from "@/components/shared/section-header";
 import { CreditsPersonView } from "@/components/credits/credits-view";
+import type { TitularCredit } from "@/lib/credits/titular";
 import { loadCreditOccurrences } from "../../creditos/load";
 
 interface PersonPageProps {
@@ -23,13 +24,17 @@ export default async function DebtPersonPage({ params }: PersonPageProps) {
   const person = decodeName((await params).persona);
   const { occurrences, debtors, rate, currentMonth, otherTitulares } = await loadCreditOccurrences(0, "debt");
 
+  const own = occurrences.filter((o) => o.credit.debtor.trim() === person);
+  // Es otro titular (algún crédito suyo está enlazado).
+  const titular = own.some((o) => (o.credit as TitularCredit).linked);
+
   return (
     <div className="space-y-5">
-      <SectionHeader title={person} backHref="/deudas" />
+      <SectionHeader title={titular ? `${person} (Titular)` : person} backHref="/deudas" />
       <CreditsPersonView
         kind="debt"
         debtor={person}
-        occurrences={occurrences.filter((o) => o.credit.debtor.trim() === person)}
+        occurrences={own}
         debtors={debtors}
         otherTitulares={otherTitulares}
         rate={rate}

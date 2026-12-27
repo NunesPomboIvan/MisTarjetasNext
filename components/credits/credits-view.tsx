@@ -135,8 +135,19 @@ const useCopy = () => COPY[useKind()];
 export const personHref = (debtor: string, kind: CreditKind = "credit") =>
   `${COPY[kind].base}/${encodeURIComponent(debtor.trim())}`;
 
+/** ¿Es otro titular? (algún crédito suyo está enlazado). */
+const isTitular = (occurrences: CreditOccurrence[]) =>
+  occurrences.some((o) => (o.credit as TitularCredit).linked);
+
+/** "(Titular)" al lado del nombre. */
+function TitularTag() {
+  return <span className="font-normal text-muted-foreground"> (Titular)</span>;
+}
+
 interface Person {
   debtor: string;
+  /** Es otro titular. */
+  titular: boolean;
   /** Pendiente en pesos (USD × TC). */
   pending: number;
   pendingCount: number;
@@ -151,7 +162,8 @@ function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Pe
   const map = new Map<string, Person>();
   for (const o of occurrences) {
     const debtor = o.credit.debtor.trim();
-    const p = map.get(debtor) ?? { debtor, pending: 0, pendingCount: 0, nextMonth: null };
+    const p = map.get(debtor) ?? { debtor, titular: false, pending: 0, pendingCount: 0, nextMonth: null };
+    if ((o.credit as TitularCredit).linked) p.titular = true;
     if (!o.collected) {
       p.pending += occArs(o, rate);
       p.pendingCount += 1;
@@ -290,6 +302,7 @@ function PeopleView({
           <Avatar name={g.debtor} />
           <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
             {g.debtor}
+            {isTitular(g.items) && <TitularTag />}
           </span>
           <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
             {formatCurrency(g.total)}
@@ -450,6 +463,7 @@ function PeopleSection({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-foreground">
                   {p.debtor}
+                  {p.titular && <TitularTag />}
                 </span>
                 {/* Sólo se avisa si hay algo vencido o si ya está todo cobrado. */}
                 {(overdue || p.pendingCount === 0) && (
@@ -532,7 +546,7 @@ function PersonView({
   // Si todo lo cargó otro titular, la persona ES ese titular: no se edita acá.
   const canEditPerson =
     occurrences.length === 0 || occurrences.some((o) => !(o.credit as TitularCredit).mirror);
-  const linkedTitular = occurrences.some((o) => (o.credit as TitularCredit).linked);
+  const linkedTitular = isTitular(occurrences);
 
   const pending = occurrences.filter((o) => !o.collected);
   const totalPending = pending.reduce((s, o) => s + occArs(o, rate), 0);
@@ -727,8 +741,6 @@ function CreditRow({
   }
 
   const detail = [
-    // Enlazado con otro titular: lo ve en sus créditos / deudas.
-    (c as TitularCredit).linked ? "Titular enlazado" : null,
     c.description,
     c.installments ? `Cuota ${c.installment}/${c.installments}` : null,
     c.recurring ? "Mensual" : null,
@@ -1180,8 +1192,10 @@ function CreditSheet({
               ) : linked ? (
                 <div className="flex h-10 items-center gap-2 rounded-md border border-border bg-muted/40 px-3 text-[14px]">
                   <Link2 className="h-4 w-4 flex-shrink-0 text-primary" />
-                  <span className="truncate font-medium text-foreground">{form.debtor}</span>
-                  <span className="ml-auto flex-shrink-0 text-[11.5px] text-muted-foreground">Titular enlazado</span>
+                  <span className="truncate font-medium text-foreground">
+                    {form.debtor}
+                    <TitularTag />
+                  </span>
                 </div>
               ) : adding ? (
                 <>
