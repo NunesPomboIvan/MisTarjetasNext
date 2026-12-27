@@ -146,8 +146,6 @@ function TitularTag() {
 
 interface Person {
   debtor: string;
-  /** Es otro titular. */
-  titular: boolean;
   /** Pendiente en pesos (USD × TC). */
   pending: number;
   pendingCount: number;
@@ -162,8 +160,7 @@ function groupByPerson(occurrences: CreditOccurrence[], rate: number | null): Pe
   const map = new Map<string, Person>();
   for (const o of occurrences) {
     const debtor = o.credit.debtor.trim();
-    const p = map.get(debtor) ?? { debtor, titular: false, pending: 0, pendingCount: 0, nextMonth: null };
-    if ((o.credit as TitularCredit).linked) p.titular = true;
+    const p = map.get(debtor) ?? { debtor, pending: 0, pendingCount: 0, nextMonth: null };
     if (!o.collected) {
       p.pending += occArs(o, rate);
       p.pendingCount += 1;
@@ -302,7 +299,8 @@ function PeopleView({
           <Avatar name={g.debtor} />
           <span className="min-w-0 flex-1 break-words text-[15px] font-semibold leading-tight text-foreground">
             {g.debtor}
-            {isTitular(g.items) && <TitularTag />}
+            {/* Sólo con el detalle desplegado. */}
+            {open.has(id) && isTitular(g.items) && <TitularTag />}
           </span>
           <span className="flex-shrink-0 text-[15px] font-bold tabular-nums text-foreground">
             {formatCurrency(g.total)}
@@ -463,7 +461,6 @@ function PeopleSection({
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-foreground">
                   {p.debtor}
-                  {p.titular && <TitularTag />}
                 </span>
                 {/* Sólo se avisa si hay algo vencido o si ya está todo cobrado. */}
                 {(overdue || p.pendingCount === 0) && (
