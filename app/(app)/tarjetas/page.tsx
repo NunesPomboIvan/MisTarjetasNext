@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { HomeCardsCarousel } from "@/components/home/home-cards-carousel";
 import { DueTodayAlert } from "@/components/home/due-today-alert";
 import { RecentExpenses, type RecentExpense } from "@/components/home/recent-expenses";
@@ -49,7 +50,9 @@ export default async function TarjetasPage() {
 
   const [cardsResult, expensesResult, recentResult] = await Promise.all([
     cardsQuery,
-    supabase.from("expenses").select("*, category:categories(*)").eq("user_id", user!.id).order("expense_date", { ascending: false }),
+    fetchAllRows(
+      supabase.from("expenses").select("*, category:categories(*)").eq("user_id", user!.id).order("expense_date", { ascending: false })
+    ),
     recentQuery,
   ]);
 

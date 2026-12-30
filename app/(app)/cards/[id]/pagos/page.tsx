@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Calendar as CalendarIcon, ChevronLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { Money } from "@/components/shared/money";
 import { BackButton } from "@/components/shared/back-button";
 import { StickyPageHeader } from "@/components/shared/sticky-page-header";
@@ -31,11 +32,13 @@ export default async function CardPagosPage({ params }: PageProps) {
 
   if (!card) notFound();
 
-  const { data: expenses } = await supabase
-    .from("expenses")
-    .select("*, category:categories(*)")
-    .eq("card_id", id)
-    .eq("user_id", user!.id);
+  const { data: expenses } = await fetchAllRows(
+    supabase
+      .from("expenses")
+      .select("*, category:categories(*)")
+      .eq("card_id", id)
+      .eq("user_id", user!.id)
+  );
 
   const period = getCurrentPeriod(card);
   const periodExpenses = (expenses ?? []).filter((e) =>

@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { CardStatsClient } from "./client";
 import { BackButton } from "@/components/shared/back-button";
 import { StickyPageHeader } from "@/components/shared/sticky-page-header";
@@ -25,12 +26,14 @@ export default async function CardStatsPage({ params }: PageProps) {
   if (!card) notFound();
 
   const [{ data: expenses }, { data: categories }] = await Promise.all([
-    supabase
-      .from("expenses")
-      .select("*, category:categories(*)")
-      .eq("card_id", id)
-      .eq("user_id", user!.id)
-      .order("expense_date", { ascending: false }),
+    fetchAllRows(
+      supabase
+        .from("expenses")
+        .select("*, category:categories(*)")
+        .eq("card_id", id)
+        .eq("user_id", user!.id)
+        .order("expense_date", { ascending: false })
+    ),
     // Para sumar las subcategorías en su madre.
     supabase.from("categories").select("*").or(`user_id.eq.${user!.id},user_id.is.null`),
   ]);

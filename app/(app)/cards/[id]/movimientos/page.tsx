@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Plus, ChevronRight } from "lucide-react";
 import { LiveSearch } from "@/components/expenses/live-search";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/empty-state";
 import { StackHeader } from "@/components/shared/stack-header";
@@ -55,7 +56,7 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
   if (cuotas === "single") query = query.eq("installments", 1);
 
   const [{ data: expenses }, categoriesResult] = await Promise.all([
-    query,
+    fetchAllRows(query),
     supabase
       .from("categories")
       .select("*")
