@@ -7,6 +7,7 @@ import {
   CalendarDays,
   Lightbulb,
   Smartphone,
+  Repeat,
   Users,
   Sparkles,
 } from "lucide-react";
@@ -56,6 +57,13 @@ const SECTIONS: Array<{
     body:
       "Cargá tus préstamos con sus cuotas desde Cuenta → Mis préstamos. Podés marcar cada una como pagada y ajustar el monto, el vencimiento o el tipo de cambio de una cuota en particular. Las cuotas aparecen en Vencimientos y en Períodos junto con las tarjetas.",
     accent: [0.66, 0.17, 145], // verde
+  },
+  {
+    icon: <Repeat className="h-5 w-5" />,
+    title: "Gastos fijos",
+    body:
+      "En Cuenta → Gastos fijos están los consumos que se repiten todos los meses en tus tarjetas. Al tocar uno podés cambiar el importe desde el mes que elijas (los anteriores no se modifican) o corregir un solo mes.",
+    accent: [0.58, 0.2, 280], // índigo
   },
   {
     icon: <Users className="h-5 w-5" />,
