@@ -1,6 +1,7 @@
 "use client";
 
-import { FOLDER_BAND, FOLDER_BAND_STYLE } from "@/components/shared/folder-band";
+import { useEffect } from "react";
+import { FOLDER_BAND, FOLDER_BAND_COLOR, FOLDER_BAND_STYLE } from "@/components/shared/folder-band";
 import { cn } from "@/lib/utils";
 
 interface FolderTabsProps<T extends string> {
@@ -25,6 +26,15 @@ export function FolderTabs<T extends string>({
   "aria-label": ariaLabel,
 }: FolderTabsProps<T>) {
   const firstActive = options[0]?.value === value;
+
+  // Barra de estado del mismo azul donde se usa theme-color (Android y iOS
+  // anteriores al 26). En iOS 26 sale del fondo de la página: globals.css.
+  useEffect(() => {
+    const metas = [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")];
+    const previous = metas.map((m) => m.content);
+    metas.forEach((m) => (m.content = FOLDER_BAND_COLOR));
+    return () => metas.forEach((m, i) => (m.content = previous[i]));
+  }, []);
 
   return (
     <div className={FOLDER_BAND} style={FOLDER_BAND_STYLE}>
@@ -56,7 +66,7 @@ export function FolderTabs<T extends string>({
           izquierdo, sin esquina. */}
       <div
         aria-hidden
-        className="h-5 bg-background"
+        className="-mb-px h-[21px] bg-background shadow-[0_1px_0_var(--background)]"
         style={{ borderTopRightRadius: R, borderTopLeftRadius: firstActive ? 0 : R }}
       />
     </div>

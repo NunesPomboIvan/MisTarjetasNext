@@ -197,6 +197,22 @@
   }
 }
 
+/* ─── Franja azul de las pantallas de alta (FolderTabs) ───────
+   iOS 26 ignora theme-color: pinta la barra de estado con el background-color
+   de la página (o del elemento pegado arriba). Mientras la franja está en
+   pantalla, ese color es el azul; el degradado liso de encima mantiene el
+   fondo normal en el resto. */
+.folder-band {
+  background-color: #0055A4;
+}
+html:has(.folder-band) {
+  background-color: #0055A4;
+}
+html:has(.folder-band) body {
+  background-color: #0055A4;
+  background-image: linear-gradient(var(--background), var(--background));
+}
+
 /* ─── Utility classes ─────────────────────────────────────── */
 @layer utilities {
   /* En oscuro, el azul francés (#0055A4) queda bien como relleno pero casi no

@@ -8,7 +8,7 @@ export default function Loading() {
       {/* Franja de las solapas Tarjeta de crédito | Préstamo | Gasto */}
       <div className={FOLDER_BAND} style={FOLDER_BAND_STYLE}>
         <div className="h-12" />
-        <div className="h-5 rounded-t-[20px] bg-background" />
+        <div className="-mb-px h-[21px] rounded-t-[20px] bg-background shadow-[0_1px_0_var(--background)]" />
       </div>
       <LoadingBar />
       {/* Hero monto */}
