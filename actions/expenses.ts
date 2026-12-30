@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { expenseSchema } from "@/lib/schemas/expense";
 import type { ExpenseFormData } from "@/lib/schemas/expense";
+import { applyRecurringAmountFrom } from "@/lib/expenses/installments";
+import { getCurrentPeriod, getInstallmentIndexInPeriod } from "@/lib/periods/calculate";
 import type { ActionResult } from "./cards";
 
 /** Crea un nuevo consumo */
@@ -164,9 +166,52 @@ export async function updateExpense(
     }
   }
 
+  // Consumo fijo mensual: los períodos pasados no se tocan. Si cambió el
+  // importe, rige desde el período actual de la tarjeta; si no, se conservan
+  // los importes propios de cada mes. (Al cambiar de moneda los importes
+  // viejos ya no sirven: se guarda tal cual.)
+  let recurringAmounts:
+    | { installment_amount: number; installment_amounts: Record<string, number> | null }
+    | undefined;
+  if (parsed.data.recurring) {
+    const [{ data: saved, error: savedError }, { data: card, error: cardError }] =
+      await Promise.all([
+        supabase
+          .from("expenses")
+          .select("recurring, currency, installment_amount, installment_amounts")
+          .eq("id", id)
+          .eq("user_id", user.id)
+          .single(),
+        supabase
+          .from("cards")
+          .select("close_date, due_date, date_overrides")
+          .eq("id", parsed.data.card_id)
+          .eq("user_id", user.id)
+          .single(),
+      ]);
+    if (savedError || !saved) return { success: false, error: "Gasto no encontrado" };
+    if (cardError || !card) return { success: false, error: "Tarjeta no encontrada" };
+
+    if (saved.recurring && saved.currency === parsed.data.currency) {
+      const amount = parsed.data.installment_amount;
+      if (Number(saved.installment_amount) === amount) {
+        recurringAmounts = {
+          installment_amount: amount,
+          installment_amounts: saved.installment_amounts,
+        };
+      } else {
+        const index = getInstallmentIndexInPeriod(
+          { ...parsed.data, excluded_installments: null },
+          getCurrentPeriod(card)
+        );
+        recurringAmounts = applyRecurringAmountFrom(saved, Math.max(0, index), amount);
+      }
+    }
+  }
+
   const { error } = await supabase
     .from("expenses")
-    .update({ ...parsed.data, ...customFlag })
+    .update({ ...parsed.data, ...customFlag, ...recurringAmounts })
     .eq("id", id)
     .eq("user_id", user.id);
 
@@ -240,6 +285,51 @@ export async function updateInstallmentAmount(
   const { error } = await supabase
     .from("expenses")
     .update({ installment_amounts: updated, total_amount: total })
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) return { success: false, error: error.message };
+
+  revalidatePath(`/cards/${cardId}`);
+  revalidatePath("/expenses");
+  revalidatePath("/", "layout");
+  return { success: true };
+}
+
+/**
+ * Cambia el importe de un consumo fijo mensual desde un período (índice
+ * 0-based) en adelante. Los meses anteriores conservan el importe que tenían.
+ */
+export async function updateRecurringAmountFrom(
+  id: string,
+  fromIndex: number,
+  amount: number,
+  cardId: string
+): Promise<ActionResult> {
+  if (!Number.isFinite(amount) || amount === 0) {
+    return { success: false, error: "El monto no puede ser 0" };
+  }
+  if (!Number.isInteger(fromIndex) || fromIndex < 0) {
+    return { success: false, error: "Período inválido" };
+  }
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return { success: false, error: "No autenticado" };
+
+  const { data: expense, error: fetchError } = await supabase
+    .from("expenses")
+    .select("installment_amount, installment_amounts, recurring")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .single();
+
+  if (fetchError || !expense) return { success: false, error: "Gasto no encontrado" };
+  if (!expense.recurring) return { success: false, error: "No es un consumo fijo mensual" };
+
+  const { error } = await supabase
+    .from("expenses")
+    .update({ ...applyRecurringAmountFrom(expense, fromIndex, amount), total_amount: amount })
     .eq("id", id)
     .eq("user_id", user.id);
 

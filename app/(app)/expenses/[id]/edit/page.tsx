@@ -90,7 +90,7 @@ export default async function EditExpensePage({
       {isInstallmentEdit && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-300">
           {expense.recurring ? (
-            "Estás editando un mes puntual de este consumo fijo mensual. Al guardar podrás elegir si el cambio de importe aplica solo a este mes o a todos."
+            "Estás editando un mes puntual de este consumo fijo mensual. Al guardar podrás elegir si el cambio de importe aplica solo a este mes o también a los siguientes."
           ) : (
             <>
               Estás editando la cuota{" "}

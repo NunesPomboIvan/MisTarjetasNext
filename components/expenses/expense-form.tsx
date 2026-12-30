@@ -16,6 +16,7 @@ import {
   updateExpense,
   updateInstallmentAmount,
   updateAllInstallmentAmounts,
+  updateRecurringAmountFrom,
 } from "@/actions/expenses";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -265,6 +266,12 @@ export function ExpenseForm({
       return;
     }
 
+    // Sin cambio de importe: el campo tiene el de ESTE período, que puede ser
+    // propio. Se manda el monto base para no pisar el de los demás.
+    if (editingSingleInstallment && expense) {
+      payload.installment_amount = expense.installment_amount;
+    }
+
     saveExpense(payload, false);
   }
 
@@ -327,17 +334,27 @@ export function ExpenseForm({
   }
 
   function handleAllInstallments() {
-    if (!installmentChoiceData || !expense) return;
+    if (!installmentChoiceData || !expense || installmentIndex === undefined) return;
     startTransition(async () => {
-      const result = await updateAllInstallmentAmounts(
-        expense.id,
-        installmentChoiceData.installment_amount,
-        expense.card_id
-      );
+      // Fijo mensual: desde este mes en adelante, sin tocar los anteriores.
+      const result = isRecurringExpense
+        ? await updateRecurringAmountFrom(
+            expense.id,
+            installmentIndex,
+            installmentChoiceData.installment_amount,
+            expense.card_id
+          )
+        : await updateAllInstallmentAmounts(
+            expense.id,
+            installmentChoiceData.installment_amount,
+            expense.card_id
+          );
       if (result.success) {
         setSavedOk(true);
         toast.success(
-          isRecurringExpense ? "Todos los meses actualizados" : "Todas las cuotas actualizadas"
+          isRecurringExpense
+            ? "Importe actualizado desde este mes"
+            : "Todas las cuotas actualizadas"
         );
         router.push(
           installmentChoiceData.card_id ? `/cards/${installmentChoiceData.card_id}` : "/expenses"
@@ -450,7 +467,7 @@ export function ExpenseForm({
             />
             <p className="text-xs text-muted-foreground">
               {isRecurringExpense
-                ? "Al guardar vas a poder elegir si el nuevo importe aplica solo a este mes o a todos los meses."
+                ? "Al guardar vas a poder elegir si el nuevo importe aplica solo a este mes o también a los siguientes."
                 : "Al guardar vas a poder elegir si el nuevo importe aplica solo a esta cuota o a todas."}
             </p>
           </div>
@@ -483,6 +500,12 @@ export function ExpenseForm({
             />
             {errors.total_amount && (
               <p className="text-xs text-destructive">{errors.total_amount.message}</p>
+            )}
+            {isRecurringExpense && recurring && (
+              <p className="text-xs text-muted-foreground">
+                Si cambiás el importe, se aplica desde el período actual. Los anteriores no se
+                modifican.
+              </p>
             )}
           </div>
 
@@ -908,8 +931,8 @@ export function ExpenseForm({
                   {isRecurringExpense ? (
                     <>
                       Este consumo es <strong>fijo mensual</strong>. Elegí si el nuevo importe
-                      aplica solo a este mes o a todos los meses (pasados y futuros que no tengan
-                      ya un importe propio).
+                      aplica solo a este mes o también a los siguientes. Los meses anteriores no
+                      se modifican.
                     </>
                   ) : (
                     <>
@@ -940,7 +963,7 @@ export function ExpenseForm({
               {isPending
                 ? "Guardando..."
                 : isRecurringExpense
-                  ? "Todos los meses"
+                  ? "Este mes y los siguientes"
                   : `Todas las cuotas (${expense?.installments})`}
             </Button>
             <AlertDialogCancel className="w-full" disabled={isPending}>

@@ -8,7 +8,7 @@ import { Money } from "@/components/shared/money";
 import { ExpenseDetailActions } from "@/components/expenses/expense-detail-actions";
 import { ExchangeRateOverride } from "@/components/expenses/exchange-rate-override";
 import { getGlobalExchangeRate } from "@/lib/exchange/server";
-import { getCurrentPeriod, getInstallmentPeriod } from "@/lib/periods/calculate";
+import { getCurrentPeriod, getInstallmentAmountForIndex, getInstallmentPeriod } from "@/lib/periods/calculate";
 import { formatDate, capitalize, formatCurrency } from "@/lib/utils";
 import type { ExpenseWithAll } from "@/lib/supabase/database.types";
 
@@ -56,6 +56,12 @@ export default async function ExpenseDetailPage({
 
   const installmentIdx =
     installment !== undefined ? parseInt(installment, 10) : undefined;
+
+  // Fijo mensual visto desde un mes: el importe de ese mes, no el vigente.
+  const shownAmount =
+    expense.recurring && installmentIdx !== undefined && installmentIdx >= 0
+      ? getInstallmentAmountForIndex(expense, installmentIdx)
+      : expense.total_amount;
 
   // Link a la tarjeta apuntando al período de este consumo (no al actual):
   // calculamos el período de la cuota (o de la compra, si no viene installment)
@@ -106,7 +112,7 @@ export default async function ExpenseDetailPage({
           {expense.description}
         </p>
         <Money
-          amount={expense.total_amount}
+          amount={shownAmount}
           currency={expense.currency}
           className="mt-1 block font-display text-[26px] font-bold tracking-tight text-foreground"
         />
@@ -124,7 +130,7 @@ export default async function ExpenseDetailPage({
           <p className="mt-1 text-[12px] text-muted-foreground">
             ≈{" "}
             <span className="font-medium text-foreground">
-              {formatCurrency(expense.total_amount * expense.exchange_rate)}
+              {formatCurrency(shownAmount * expense.exchange_rate)}
             </span>{" "}
             en pesos · TC {formatCurrency(expense.exchange_rate)}
             {expense.exchange_rate_custom && (
@@ -140,7 +146,7 @@ export default async function ExpenseDetailPage({
       {expense.currency === "USD" && expense.exchange_rate && (
         <ExchangeRateOverride
           expenseId={expense.id}
-          amountUsd={expense.total_amount}
+          amountUsd={shownAmount}
           rate={Number(expense.exchange_rate)}
           custom={!!expense.exchange_rate_custom}
           globalRate={globalRate?.rate ?? null}
