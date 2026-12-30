@@ -48,6 +48,7 @@ import { InstallmentPresets } from "./installment-presets";
 import { DescriptionAutocomplete } from "./description-autocomplete";
 import { useLastCard } from "@/lib/hooks/use-last-card";
 import { cn, formatCurrency } from "@/lib/utils";
+import { getInstallmentPeriod } from "@/lib/periods/calculate";
 import { CloseDayChoice, resolveNextPeriod } from "./close-day-choice";
 import type { Card, Category, Expense } from "@/lib/supabase/database.types";
 import { format } from "date-fns";
@@ -142,6 +143,7 @@ export function ExpenseForm({
           discount_cap: expense.discount_cap ?? undefined,
           expense_date: expense.expense_date,
           currency: expense.currency,
+          exchange_rate: expense.exchange_rate ?? undefined,
           notes: expense.notes ?? "",
           tags: expense.tags ?? [],
           next_period: expense.next_period ?? false,
@@ -269,7 +271,7 @@ export function ExpenseForm({
     // Sin cambio de importe: el campo tiene el de ESTE período, que puede ser
     // propio. Se manda el monto base para no pisar el de los demás.
     if (editingSingleInstallment && expense) {
-      payload.installment_amount = expense.installment_amount;
+      Object.assign(payload, baseAmounts(expense));
     }
 
     saveExpense(payload, false);
@@ -306,15 +308,46 @@ export function ExpenseForm({
     });
   }
 
+  /**
+   * Guarda el resto de los datos editados (descripción, categoría, fecha…)
+   * antes de aplicar el importe elegido, que va aparte.
+   */
+  function saveOtherFields(payload: ExpenseFormData, current: Expense) {
+    return updateExpense(
+      current.id,
+      { ...payload, ...baseAmounts(current) },
+      { skipDuplicateCheck: true }
+    );
+  }
+
+  /**
+   * Índice del mes que se está viendo. En un fijo mensual, si se cambió la
+   * fecha o la tarjeta, el mismo mes puede pasar a tener otro índice.
+   */
+  function targetIndex(payload: ExpenseFormData, current: Expense, index: number) {
+    if (!isRecurringExpense) return index;
+    const oldCard = cards.find((c) => c.id === current.card_id);
+    const newCard = cards.find((c) => c.id === payload.card_id);
+    if (!oldCard || !newCard) return index;
+    const { key } = getInstallmentPeriod(oldCard, current, index);
+    const start = getInstallmentPeriod(newCard, payload, 0).key;
+    const [y, m] = key.split("-").map(Number);
+    const [sy, sm] = start.split("-").map(Number);
+    return Math.max(0, (y - sy) * 12 + (m - sm));
+  }
+
   function handleOnlyThisInstallment() {
     if (!installmentChoiceData || !expense || installmentIndex === undefined) return;
     startTransition(async () => {
-      const result = await updateInstallmentAmount(
-        expense.id,
-        installmentIndex,
-        installmentChoiceData.installment_amount,
-        expense.card_id
-      );
+      const saved = await saveOtherFields(installmentChoiceData, expense);
+      const result = !saved.success
+        ? saved
+        : await updateInstallmentAmount(
+            expense.id,
+            targetIndex(installmentChoiceData, expense, installmentIndex),
+            installmentChoiceData.installment_amount,
+            installmentChoiceData.card_id
+          );
       if (result.success) {
         setSavedOk(true);
         toast.success(
@@ -336,19 +369,22 @@ export function ExpenseForm({
   function handleAllInstallments() {
     if (!installmentChoiceData || !expense || installmentIndex === undefined) return;
     startTransition(async () => {
+      const saved = await saveOtherFields(installmentChoiceData, expense);
       // Fijo mensual: desde este mes en adelante, sin tocar los anteriores.
-      const result = isRecurringExpense
-        ? await updateRecurringAmountFrom(
-            expense.id,
-            installmentIndex,
-            installmentChoiceData.installment_amount,
-            expense.card_id
-          )
-        : await updateAllInstallmentAmounts(
-            expense.id,
-            installmentChoiceData.installment_amount,
-            expense.card_id
-          );
+      const result = !saved.success
+        ? saved
+        : isRecurringExpense
+          ? await updateRecurringAmountFrom(
+              expense.id,
+              targetIndex(installmentChoiceData, expense, installmentIndex),
+              installmentChoiceData.installment_amount,
+              installmentChoiceData.card_id
+            )
+          : await updateAllInstallmentAmounts(
+              expense.id,
+              installmentChoiceData.installment_amount,
+              installmentChoiceData.card_id
+            );
       if (result.success) {
         setSavedOk(true);
         toast.success(
@@ -1008,6 +1044,15 @@ export function ExpenseForm({
       </AlertDialog>
     </>
   );
+}
+
+/** Importes guardados del consumo, para actualizar los demás datos sin tocarlos. */
+function baseAmounts(expense: Expense) {
+  return {
+    total_amount: expense.total_amount,
+    installment_amount: expense.installment_amount,
+    installment_amounts: expense.installment_amounts,
+  };
 }
 
 /** Selector compacto de moneda: Pesos (ARS) / Dólares (USD) */
