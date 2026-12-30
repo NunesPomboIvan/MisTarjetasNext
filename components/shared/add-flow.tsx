@@ -13,7 +13,7 @@ import { LoanForm } from "@/components/loans/loan-form";
 import { SpendForm } from "@/components/budget/spend-form";
 import type { SpendData } from "@/lib/budget/spend-server";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
-import { TypeSwitch } from "@/components/shared/type-switch";
+import { FolderTabs } from "@/components/shared/folder-tabs";
 import type { Card, Category } from "@/lib/supabase/database.types";
 
 type Mode = "gasto" | "consumo" | "prestamo";
@@ -24,8 +24,7 @@ const PRESTAMO_FORM_ID = "add-prestamo-form";
 
 interface AddFlowProps {
   /**
-   * Con qué arranca. Sin indicar: "gasto", salvo que venga con tarjeta,
-   * comprobante, precarga o en modo gastos de tarjeta / fijo (ahí "consumo").
+   * Con qué arranca. Sin indicar: "consumo" (Tarjeta de crédito).
    */
   initialMode?: Mode;
   /** Datos para "Gasto" (desde el dinero disponible). Sin esto no se ofrece. */
@@ -60,7 +59,7 @@ interface FormState {
  * y `/prestamos/new`. Sin encabezado (se sale con el "atrás" del sistema o la
  * bottom bar):
  *
- *   1. TypeSwitch Gasto | Tarjeta | Préstamo ("Tarjeta" es el consumo)
+ *   1. Solapas Tarjeta de crédito (el consumo) | Préstamo | Gasto
  *   2. Formulario: importe + una card por campo, sobre el fondo de la app
  *   3. Tilde ✓ de guardar, fijo abajo a la derecha (`StickySaveBar`)
  *
@@ -83,10 +82,9 @@ export function AddFlow({
   prefill,
   splitOptions,
 }: AddFlowProps) {
-  const consumoFirst = Boolean(feeMode || recurringMode || defaultCardId || receipt || prefill);
   const [mode, setMode] = React.useState<Mode>(() => {
     if (feeMode) return "consumo";
-    const wanted = initialMode ?? (consumoFirst ? "consumo" : "gasto");
+    const wanted = initialMode ?? "consumo";
     return wanted === "gasto" && !(spend && today) ? "consumo" : wanted;
   });
   const [gastoState, setGastoState] = React.useState<FormState>({
@@ -116,23 +114,15 @@ export function AddFlow({
     // El margen negativo compensa el safe-area que el layout suma dos veces
     // (padding de `main` + padding de `body`): sin él queda scroll vacío abajo.
     <div className="-mb-[env(safe-area-inset-bottom)]">
-      <div className="space-y-4">
+      <div className="space-y-1">
         {!feeMode && (
-          <TypeSwitch
+          <FolderTabs<Mode>
             aria-label="Tipo de carga"
-            shape="square"
-            options={
-              spend && today
-                ? [
-                    { value: "gasto", label: "Gasto" },
-                    { value: "consumo", label: "Tarjeta" },
-                    { value: "prestamo", label: "Préstamo" },
-                  ]
-                : [
-                    { value: "consumo", label: "Tarjeta" },
-                    { value: "prestamo", label: "Préstamo" },
-                  ]
-            }
+            options={[
+              { value: "consumo", label: "Tarjeta de crédito" },
+              { value: "prestamo", label: "Préstamo" },
+              ...(spend && today ? [{ value: "gasto" as const, label: "Gasto" }] : []),
+            ]}
             value={mode}
             onChange={setMode}
           />
