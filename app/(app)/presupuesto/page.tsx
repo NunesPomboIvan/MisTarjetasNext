@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Settings, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { creditsForTitular } from "@/lib/credits/titular";
 import { forActiveTitular } from "@/lib/titulares/filter";
@@ -138,7 +139,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
     supabase.from("credit_payments").select("credit_id, month, collected_date").eq("user_id", userId),
     getGlobalExchangeRate(),
     supabase.from("cards").select("*").eq("user_id", userId).eq("archived", false),
-    supabase.from("expenses").select("*").eq("user_id", userId),
+    fetchAllRows(supabase.from("expenses").select("*").eq("user_id", userId)),
     supabase.from("loans").select("*").eq("user_id", userId).eq("archived", false),
     supabase.from("loan_installments").select("*").eq("user_id", userId),
     // Servicios de Vencimientos (para los renglones conectados a categorías).

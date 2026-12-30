@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CalendarClock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -27,7 +28,7 @@ export default async function CierresPage() {
 
   const [{ data: cards }, { data: expenses }] = await Promise.all([
     cardsQuery,
-    supabase.from("expenses").select("*").eq("user_id", user!.id),
+    fetchAllRows(supabase.from("expenses").select("*").eq("user_id", user!.id)),
   ]);
 
   const allCards = (cards ?? []) as Card[];

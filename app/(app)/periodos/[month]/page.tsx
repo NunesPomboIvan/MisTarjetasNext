@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { Money } from "@/components/shared/money";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -45,7 +46,7 @@ export default async function PeriodDetailPage({ params }: PeriodDetailPageProps
   const [{ data: cards }, { data: expenses }, { data: loans }, { data: allInst }, { data: paidPeriods }] =
     await Promise.all([
       cardsQuery,
-      supabase.from("expenses").select("*").eq("user_id", user!.id),
+      fetchAllRows(supabase.from("expenses").select("*").eq("user_id", user!.id)),
       loansQuery,
       supabase.from("loan_installments").select("*").eq("user_id", user!.id),
       supabase

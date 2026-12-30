@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { expenseSchema } from "@/lib/schemas/expense";
 import type { ActionResult } from "./cards";
@@ -28,10 +29,10 @@ export async function exportData(): Promise<{ success: true; data: BackupData } 
   const [cards, categories, expenses, budgets, fundMovements, savingsGoals] = await Promise.all([
     supabase.from("cards").select("*").eq("user_id", user.id).order("created_at"),
     supabase.from("categories").select("*").eq("user_id", user.id).order("name"),
-    supabase.from("expenses").select("*").eq("user_id", user.id).order("expense_date"),
+    fetchAllRows(supabase.from("expenses").select("*").eq("user_id", user.id).order("expense_date")),
     supabase.from("budgets").select("*").eq("user_id", user.id),
     // Sin la migración 0034 no existe: el backup sale sin movimientos.
-    supabase.from("budget_fund_movements").select("*").eq("user_id", user.id).order("date"),
+    fetchAllRows(supabase.from("budget_fund_movements").select("*").eq("user_id", user.id).order("date")),
     // Sin la migración 0035 no existe: el backup sale sin objetivos.
     supabase.from("savings_goals").select("*").eq("user_id", user.id).order("sort_order"),
   ]);
@@ -145,7 +146,7 @@ export async function exportExpensesCsv(
   if (filters?.dateFrom) query = query.gte("expense_date", filters.dateFrom);
   if (filters?.dateTo) query = query.lte("expense_date", filters.dateTo);
 
-  const { data, error } = await query.order("expense_date", { ascending: false });
+  const { data, error } = await fetchAllRows(query.order("expense_date", { ascending: false }));
 
   if (error) return { success: false, error: "Error al exportar consumos" };
 

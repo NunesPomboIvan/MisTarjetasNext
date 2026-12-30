@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { getActiveTitularId } from "@/lib/titulares/server";
 import { computeDuesByMonth, shiftMonthKey } from "@/lib/vencimientos";
 import { isMonthKey } from "@/lib/budget/calculate";
@@ -63,7 +64,7 @@ export default async function VencimientosPage({ searchParams }: VencimientosPag
     // Con "*": la columna skipped (migración 0028) viene sólo si existe.
     supabase.from("bill_payments").select("*").eq("user_id", userId),
     cardsQuery,
-    supabase.from("expenses").select("*").eq("user_id", userId),
+    fetchAllRows(supabase.from("expenses").select("*").eq("user_id", userId)),
     loansQuery,
     supabase.from("loan_installments").select("*").eq("user_id", userId),
     supabase.from("card_period_payments").select("card_id, period_key").eq("user_id", userId).eq("paid", true),

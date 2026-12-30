@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ShoppingCart } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { CardActionsMenu } from "@/components/cards/card-actions-menu";
 import { CardSwitcherMenu } from "@/components/cards/card-switcher-menu";
 import { CardExpenseSearchList } from "@/components/cards/card-expense-search-list";
@@ -78,13 +79,15 @@ export default async function CardDetailPage({
   ).key;
   const timeline = getPeriodTimeline(card, offset, { firstPeriodKey });
 
-  const { data: expenses } = await supabase
-    .from("expenses")
-    .select("*, category:categories(*)")
-    .eq("card_id", id)
-    .eq("user_id", user!.id)
-    .order("expense_date", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { data: expenses } = await fetchAllRows(
+    supabase
+      .from("expenses")
+      .select("*, category:categories(*)")
+      .eq("card_id", id)
+      .eq("user_id", user!.id)
+      .order("expense_date", { ascending: false })
+      .order("created_at", { ascending: false })
+  );
 
   const { data: periodPayment } = await supabase
     .from("card_period_payments")
