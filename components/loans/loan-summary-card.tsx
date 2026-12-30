@@ -59,7 +59,7 @@ export function LoanSummaryCard({
 
   // Estado semántico — no usa el color del préstamo
   const status = isComplete
-    ? { label: "Cancelado", pill: "border-[#30D158]/40 bg-[#30D158]/15 text-[#30D158]" }
+    ? { label: "Cancelado", pill: "border-[#6FA287]/35 bg-[#6FA287]/12 text-[#3F7D5C] dark:text-[#86B79A]" }
     : hasOverdue
       ? { label: "Vencido", pill: "border-red-500/35 bg-red-500/12 text-red-300" }
       : { label: "Activo", pill: "border-border text-muted-foreground" };
@@ -103,7 +103,7 @@ export function LoanSummaryCard({
         <dl className="grid flex-shrink-0 grid-cols-[auto_auto] items-baseline gap-x-2 text-right text-[11px] font-semibold leading-snug">
           <dt className="text-left text-muted-foreground">Pagado</dt>
           <dd>
-            <Money amount={paid} currency={currency} className="tabular-nums text-[#4ADE80]" />
+            <Money amount={paid} currency={currency} className="tabular-nums text-[#3F7D5C] dark:text-[#86B79A]" />
           </dd>
           <dt className="text-left text-muted-foreground">Total</dt>
           <dd>
