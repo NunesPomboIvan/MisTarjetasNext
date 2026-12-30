@@ -50,7 +50,7 @@ export function useNavigationBlocker() {
  * Marca el formulario actual como "con cambios sin guardar" y pide confirmación
  * antes de abandonarlo. Cubre:
  *
- * - **Links internos** (`GuardedLink`, usado por `BackButton` y `BottomNav`):
+ * - **Links internos** (`GuardedLink`, usado por `BackButton` y `MainTabs`):
  *   vía el contexto + `onNavigate` del `<Link>` de Next.
  * - **Cierre / recarga de la pestaña**: vía `beforeunload`.
  * - **Botón atrás / gesto de volver del navegador** (`popstate`): con un truco

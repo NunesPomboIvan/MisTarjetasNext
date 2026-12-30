@@ -197,7 +197,7 @@
   }
 }
 
-/* ─── Franja azul de las pantallas de alta (FolderTabs) ───────
+/* ─── Franja azul de las solapas (FolderTabs, MainTabs) ───────
    iOS 26 ignora theme-color: pinta la barra de estado con el background-color
    de la página (o del elemento pegado arriba). Mientras la franja está en
    pantalla, ese color es el azul; el degradado liso de encima mantiene el
@@ -211,6 +211,11 @@ html:has(.folder-band) {
 html:has(.folder-band) body {
   background-color: #0055A4;
   background-image: linear-gradient(var(--background), var(--background));
+}
+
+/* La barra de carga cae sobre la franja: en blanco para que se vea. */
+html:has(.folder-band) .loading-bar::before {
+  background: #fff;
 }
 
 /* ─── Utility classes ─────────────────────────────────────── */

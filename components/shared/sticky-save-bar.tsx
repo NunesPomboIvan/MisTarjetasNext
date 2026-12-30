@@ -16,8 +16,6 @@ interface StickySaveBarProps {
 
 /** Separación entre el botón y el teclado. */
 const GAP = 12;
-/** Separación con la bottom bar: el FAB (+) sobresale unos px por encima. */
-const NAV_GAP = 20;
 
 const noopSubscribe = () => () => {};
 /** Debajo de esto, la diferencia de viewport no es el teclado (barras del navegador). */
@@ -25,7 +23,7 @@ const KEYBOARD_MIN = 120;
 
 /**
  * Botón de guardar de las pantallas de alta: tilde ✓ redondo, fijo abajo a la derecha.
- * Sin teclado queda apoyado sobre la bottom bar; con el teclado abierto se
+ * Sin teclado queda cerca del borde de abajo; con el teclado abierto se
  * pega encima del teclado (iOS no achica el layout viewport, así que la
  * posición se calcula con `visualViewport`).
  *
@@ -50,9 +48,7 @@ export function StickySaveBar({ label = "Guardar", enabled, saving, onClick }: S
         setBottom(keyboard + GAP);
         return;
       }
-      const nav = document.querySelector("[data-bottom-nav]");
-      const top = nav?.getBoundingClientRect().top;
-      setBottom(top != null ? window.innerHeight - top + NAV_GAP : null);
+      setBottom(null);
     }
 
     update();
@@ -73,7 +69,7 @@ export function StickySaveBar({ label = "Guardar", enabled, saving, onClick }: S
   return createPortal(
     <div
       className="pointer-events-none fixed inset-x-0 z-[60]"
-      style={{ bottom: bottom ?? "calc(7rem + env(safe-area-inset-bottom))" }}
+      style={{ bottom: bottom ?? "calc(1rem + env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full max-w-lg justify-end px-4">
         <button

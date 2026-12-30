@@ -119,14 +119,8 @@ export function TitularSwitcher({ titulares, activeId }: TitularSwitcherProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white backdrop-blur-xl transition-all hover:shadow-md active:scale-95"
-        style={{
-          background: `linear-gradient(135deg, ${active.color}55 0%, ${active.color}22 100%)`,
-          border: `1px solid ${active.color}55`,
-          boxShadow: `0 0 16px -4px ${active.color}55, inset 0 1px 0 rgba(255,255,255,0.10)`,
-          backdropFilter: "blur(20px) saturate(160%)",
-          WebkitBackdropFilter: "blur(20px) saturate(160%)",
-        }}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white transition-transform active:scale-95"
+        style={{ background: active.color, border: "1.5px solid rgba(255,255,255,0.55)" }}
         aria-label={`Cambiar de titular (actual: ${active.name})`}
       >
         {active.name.charAt(0).toUpperCase()}

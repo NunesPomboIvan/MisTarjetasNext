@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { Settings, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { resolveTitulares } from "@/lib/titulares/server";
@@ -11,8 +9,6 @@ import { expandCredits } from "@/lib/credits/expand";
 import { isMonthKey } from "@/lib/budget/calculate";
 import { budgetCreditDetail } from "@/lib/budget/optimistic";
 import { formatDate, nowInArgentina } from "@/lib/utils";
-import { StickyPageHeader } from "@/components/shared/sticky-page-header";
-import { GreetingBar } from "@/components/shared/greeting-bar";
 import { BudgetView, type BudgetCredit, type BudgetMovement } from "@/components/budget/budget-view";
 import { BudgetEmpty } from "@/components/budget/budget-empty";
 import { computeCategorySpend } from "@/lib/budget/categories";
@@ -108,7 +104,7 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   // las tarjetas/préstamos se filtran por titular acá (antes esperaban a los
   // titulares: una ida y vuelta más a Supabase antes de empezar).
   const [
-    { titulares, activeId: activeTitularId, active: activeTitular },
+    { titulares, activeId: activeTitularId },
     { data: lines, error: linesError },
     { data: values },
     { data: monthRows },
@@ -174,42 +170,10 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   const cards = ofActiveTitular(allCards);
   const loans = ofActiveTitular(allLoans);
 
-  const header = (
-    // Es el inicio: saludo + titular, sin título ni flecha de volver. Va en
-    // el header sticky (que sube con margen negativo): afuera lo tapaba.
-    <StickyPageHeader>
-      <GreetingBar
-        titulares={titulares}
-        activeId={activeTitularId}
-        activeName={activeTitular?.name}
-        actions={
-          <>
-            <Link
-              href="/inversiones"
-              aria-label="Inversiones"
-              title="Inversiones"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <TrendingUp className="h-[18px] w-[18px]" />
-            </Link>
-            <Link
-              href="/presupuesto/renglones"
-              aria-label="Editar renglones"
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Settings className="h-[18px] w-[18px]" />
-            </Link>
-          </>
-        }
-      />
-    </StickyPageHeader>
-  );
-
   // Tabla inexistente = migración 0018 sin aplicar.
   if (linesError) {
     return (
       <div className="space-y-5">
-        {header}
         <p className="rounded-[20px] border border-border bg-card p-4 text-[13px] text-muted-foreground">
           Falta aplicar la migración <code>0018_presupuesto_creditos.sql</code> en Supabase.
         </p>
@@ -223,7 +187,6 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
   if (allLines.length === 0) {
     return (
       <div className="space-y-5">
-        {header}
         <BudgetEmpty />
       </div>
     );
@@ -385,7 +348,6 @@ export default async function PresupuestoPage({ searchParams }: PresupuestoPageP
 
   return (
     <div className="space-y-5">
-      {header}
       <BudgetView
         titularId={activeTitularId}
         initialMonth={month}

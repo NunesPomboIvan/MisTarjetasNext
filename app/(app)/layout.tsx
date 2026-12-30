@@ -1,4 +1,4 @@
-import { BottomNav } from "@/components/shared/bottom-nav";
+import { AddButton } from "@/components/shared/add-button";
 import { AuthGate } from "@/components/shared/auth-gate";
 import { NavigationBlockerProvider } from "@/components/shared/navigation-blocker";
 import { NavStackProvider } from "@/components/shared/nav-stack";
@@ -20,14 +20,14 @@ export default function AppLayout({
       <NavigationBlockerProvider>
         <NavStackProvider>
           <div className="flex min-h-full flex-col bg-background">
-            {/* Padding inferior = lo que tapa la barra flotante (medido en
-                BottomNav, con el "+" y el safe area) + el fundido de su borde
-                + un margen: la última fila queda visible y se puede tocar. */}
-            <main className="flex flex-1 flex-col pb-[calc(var(--bottom-nav-space,calc(7rem+env(safe-area-inset-bottom)))+1.75rem)]">
+            {/* Padding inferior = lo que tapa el "+" flotante (medido en
+                AddButton) + un margen: la última fila queda visible y se
+                puede tocar. */}
+            <main className="flex flex-1 flex-col pb-[calc(var(--add-button-space,calc(3.5rem+env(safe-area-inset-bottom)))+1rem)]">
               <div className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pt-6 pb-2">{children}</div>
             </main>
 
-            <BottomNav />
+            <AddButton />
           </div>
         </NavStackProvider>
       </NavigationBlockerProvider>

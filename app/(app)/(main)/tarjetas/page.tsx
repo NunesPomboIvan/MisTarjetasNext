@@ -113,7 +113,6 @@ export default async function TarjetasPage() {
   return (
     <div className="flex flex-1 flex-col space-y-4">
       <LockScroll />
-      {/* El saludo y el selector de titular están en Presupuesto. */}
 
       {cards.length === 0 ? (
         <EmptyState

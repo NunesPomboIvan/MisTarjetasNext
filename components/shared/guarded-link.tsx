@@ -14,7 +14,7 @@ type GuardedLinkProps = React.ComponentProps<typeof Link> & {
 /**
  * `<Link>` de Next que, si hay un formulario con cambios sin guardar
  * (`useUnsavedChangesGuard`), pide confirmación antes de navegar.
- * Se usa en `BackButton` y `BottomNav`. Patrón oficial de Next (onNavigate).
+ * Se usa en `BackButton` y `MainTabs`. Patrón oficial de Next (onNavigate).
  */
 export function GuardedLink({ onNavigate, ...props }: GuardedLinkProps) {
   const { isBlocked, message } = useNavigationBlocker();

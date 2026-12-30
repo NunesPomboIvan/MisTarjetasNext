@@ -4,6 +4,7 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import { capitalize, formatDate } from "@/lib/utils";
 import { parseLocalDate } from "@/lib/periods/calculate";
+import { isAddPath } from "./form-paths";
 
 /**
  * Pila de navegación in-app. Registra las rutas visitadas para que el botón
@@ -102,7 +103,10 @@ export function NavStackProvider({ children }: { children: React.ReactNode }) {
     }
 
     const parent = stack.length >= 2 ? stack[stack.length - 2] : null;
-    setState({ canGoBack: true, parentLabel: parent?.label ?? null });
+    // Al guardar un alta se llega a la pantalla nueva con el formulario atrás:
+    // "volver" va al destino de respaldo en vez de reabrir el formulario vacío.
+    const fromAdd = parent != null && isAddPath(parent.path);
+    setState({ canGoBack: !fromAdd, parentLabel: fromAdd ? null : (parent?.label ?? null) });
   }, [pathname]);
 
   const markReplace = React.useCallback(() => {

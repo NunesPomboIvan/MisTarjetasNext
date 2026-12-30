@@ -14,6 +14,8 @@ import { SpendForm } from "@/components/budget/spend-form";
 import type { SpendData } from "@/lib/budget/spend-server";
 import { StickySaveBar } from "@/components/shared/sticky-save-bar";
 import { FolderTabs } from "@/components/shared/folder-tabs";
+import { CloseButton } from "@/components/shared/close-button";
+import { BackButton } from "@/components/shared/back-button";
 import type { Card, Category } from "@/lib/supabase/database.types";
 
 type Mode = "gasto" | "consumo" | "prestamo";
@@ -55,9 +57,8 @@ interface FormState {
 }
 
 /**
- * Pantalla de alta del botón (+) de la bottom bar, y también de `/expenses/new`
- * y `/prestamos/new`. Sin encabezado (se sale con el "atrás" del sistema o la
- * bottom bar):
+ * Pantalla de alta del botón (+) flotante, y también de `/expenses/new` y
+ * `/prestamos/new`. Sin título (se sale con la cruz o el "atrás" del sistema):
  *
  *   1. Solapas Tarjeta de crédito (el consumo) | Préstamo | Gasto
  *   2. Formulario: importe + una card por campo, sobre el fondo de la app
@@ -115,7 +116,9 @@ export function AddFlow({
     // (padding de `main` + padding de `body`): sin él queda scroll vacío abajo.
     <div className="-mb-[env(safe-area-inset-bottom)]">
       <div className="space-y-1">
-        {!feeMode && (
+        {feeMode ? (
+          <BackButton href="/tarjetas" iconOnly />
+        ) : (
           <FolderTabs<Mode>
             aria-label="Tipo de carga"
             options={[
@@ -125,6 +128,7 @@ export function AddFlow({
             ]}
             value={mode}
             onChange={setMode}
+            trailing={<CloseButton />}
           />
         )}
 

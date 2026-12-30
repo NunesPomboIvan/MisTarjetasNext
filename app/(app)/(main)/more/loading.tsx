@@ -1,10 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { TitleHeaderSkeleton } from "@/components/shared/skeletons";
+import { LoadingBar } from "@/components/shared/skeletons";
 
 export default function Loading() {
   return (
     <div className="space-y-5">
-      <TitleHeaderSkeleton />
+      <LoadingBar />
       <Skeleton className="h-20 w-full rounded-[20px]" />
       <Skeleton className="h-28 w-full rounded-[20px]" />
       <Skeleton className="h-36 w-full rounded-[20px]" />

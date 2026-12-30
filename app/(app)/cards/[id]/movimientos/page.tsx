@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Plus, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { LiveSearch } from "@/components/expenses/live-search";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
@@ -166,14 +166,6 @@ export default async function CardMovimientosPage({ params, searchParams }: Page
         </div>
       )}
 
-      {/* FAB agregar */}
-      <Link
-        href={`/expenses/new?card_id=${id}`}
-        aria-label="Nuevo consumo"
-        className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[20px] gradient-primary text-white shadow-brand-glow transition-transform active:scale-95"
-      >
-        <Plus className="h-6 w-6" strokeWidth={2.5} />
-      </Link>
     </div>
   );
 }

@@ -22,7 +22,6 @@ import {
   LocalUserEmail,
   LocalUserInitial,
 } from "@/components/shared/local-user";
-import { StickyPageHeader } from "@/components/shared/sticky-page-header";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { capitalize, cn } from "@/lib/utils";
 
@@ -40,11 +39,7 @@ export default async function MorePage() {
 
   return (
     <div className="space-y-5">
-      <StickyPageHeader>
-        <h1 className="font-display text-[24px] font-bold tracking-tight text-foreground">
-          Cuenta
-        </h1>
-      </StickyPageHeader>
+      <h1 className="sr-only">Cuenta</h1>
 
       {/* Perfil */}
       <section className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-4">

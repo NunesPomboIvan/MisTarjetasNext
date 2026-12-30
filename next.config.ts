@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   experimental: {
     // Server Actions están habilitadas por default en Next 14+
-    // Los links de la barra de abajo (unstable_dynamicOnHover) piden la
+    // Las solapas de arriba (unstable_dynamicOnHover) piden la
     // pantalla completa al apoyar el dedo o pasar el mouse, no sólo el
     // skeleton: al soltar ya está y el skeleton no llega a mostrarse.
     dynamicOnHover: true,

@@ -1,27 +1,23 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingBar } from "@/components/shared/skeletons";
+import { FOLDER_BAND, FOLDER_BAND_STYLE } from "@/components/shared/folder-band";
 
 /**
- * Fallback de la pantalla de inicio (y de cualquier ruta de (app) sin su
- * propio loading.tsx). Respeta el layout del home: saludo, carrusel de
- * tarjetas y accesos.
+ * Fallback al abrir la app (y de cualquier ruta de (app) sin su propio
+ * loading.tsx): la franja azul con el saludo y las solapas, y el resumen.
  */
 export default function Loading() {
   return (
-    <div className="flex flex-1 flex-col space-y-6">
-      <div className="flex min-h-[52px] items-center justify-between gap-3">
-        <Skeleton className="h-4 w-40" />
-        <Skeleton className="h-8 w-8 rounded-full" />
+    <div className="space-y-5">
+      <div className={FOLDER_BAND} style={FOLDER_BAND_STYLE}>
+        <div className="h-24" />
+        <div className="-mb-px h-[21px] rounded-t-[20px] bg-background shadow-[0_1px_0_var(--background)]" />
       </div>
       <LoadingBar />
-
-      <Skeleton className="h-[200px] w-full rounded-[22px]" />
-
-      <Skeleton className="h-24 w-full rounded-[20px]" />
-
+      <Skeleton className="h-32 w-full rounded-[20px]" />
       <div className="space-y-2">
-        <Skeleton className="h-3.5 w-40" />
-        <Skeleton className="h-44 w-full rounded-[20px]" />
+        <Skeleton className="h-3.5 w-32" />
+        <Skeleton className="h-40 w-full rounded-[20px]" />
       </div>
     </div>
   );

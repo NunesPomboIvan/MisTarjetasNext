@@ -12,6 +12,7 @@ function greeting(hour: number): string {
 }
 
 /**
+ * Va sobre la franja azul (texto blanco).
  * Saludo + selector de titular en la misma fila, altura acotada. El icono
  * cambia según sea de día (sol) o de noche (luna). La hora es la de
  * Argentina (el SSR corre en UTC).
@@ -38,11 +39,11 @@ export function GreetingBar({
     <div className="flex min-h-[40px] items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2">
         {isNight ? (
-          <Moon className="h-4 w-4 flex-shrink-0 text-[#8DB3E6]" />
+          <Moon className="h-4 w-4 flex-shrink-0 text-white/80" />
         ) : (
-          <Sun className="h-4 w-4 flex-shrink-0 text-amber-400" />
+          <Sun className="h-4 w-4 flex-shrink-0 text-amber-300" />
         )}
-        <p className="truncate font-display text-[15px] font-bold tracking-tight text-foreground">
+        <p className="truncate font-display text-[15px] font-bold tracking-tight text-white">
           {greeting(hour)}
           {displayName ? `, ${displayName}` : ""}
         </p>

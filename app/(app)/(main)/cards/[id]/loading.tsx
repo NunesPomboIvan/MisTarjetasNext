@@ -1,14 +1,14 @@
 import {
-  BackHeaderSkeleton,
   HeroCardSkeleton,
   ListRowsSkeleton,
+  LoadingBar,
 } from "@/components/shared/skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
   return (
     <div className="space-y-5">
-      <BackHeaderSkeleton withAction />
+      <LoadingBar />
       <HeroCardSkeleton />
       <Skeleton className="h-14 w-full rounded-2xl" />
       <div className="space-y-2">

@@ -21,8 +21,8 @@ function cardLabel(card: RecentExpense["card"]): string {
   return [bank, brandAndNumber].filter(Boolean).join(" · ");
 }
 
-/** Margen sobre la barra inferior (cubre el botón "+" que sobresale). */
-const BOTTOM_GAP = 28;
+/** Margen sobre el botón "+" flotante. */
+const BOTTOM_GAP = 12;
 
 /** Fecha de compra en formato "29/09/2026". */
 function purchaseLabel(expenseDate: string): string {
@@ -36,7 +36,7 @@ interface RecentExpensesProps {
 /**
  * Últimos consumos cargados (orden por created_at), con acceso al listado
  * completo. La home no scrollea: se muestran tantas filas como entren por
- * encima de la barra inferior (se mide al montar y al cambiar el tamaño).
+ * encima del "+" flotante (se mide al montar y al cambiar el tamaño).
  * La home se revalida desde las server actions de consumos
  * (revalidatePath("/", "layout")), así que la lista se actualiza sola al
  * cargar, editar o borrar.
@@ -52,7 +52,7 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
   useLayoutEffect(() => {
     function measure() {
       const list = listRef.current;
-      const bar = document.querySelector<HTMLElement>("[data-bottom-bar]");
+      const bar = document.querySelector<HTMLElement>("[data-add-button]");
       if (!list || !bar) return;
       const limit = bar.getBoundingClientRect().top - BOTTOM_GAP;
       const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-row]"));
@@ -89,7 +89,7 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
     for (let el = section.previousElementSibling; el; el = el.previousElementSibling) {
       observer.observe(el);
     }
-    const bar = document.querySelector<HTMLElement>("[data-bottom-bar]");
+    const bar = document.querySelector<HTMLElement>("[data-add-button]");
     if (bar) observer.observe(bar);
 
     window.addEventListener("resize", remeasure);
