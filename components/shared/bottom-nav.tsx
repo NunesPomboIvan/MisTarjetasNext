@@ -24,7 +24,7 @@ function buildNavItems(): NavItem[] {
     { href: "/presupuesto",    label: "Presupuesto", icon: PiggyBank,    match: (p) => p === "/" || p.startsWith("/presupuesto") },
     { href: "/tarjetas",       label: "Tarjetas", icon: Wallet,         match: (p) => p.startsWith("/tarjetas") || p.startsWith("/expenses") || (p.startsWith("/cards/") && !p.startsWith("/cards/new")) },
     { href: "/vencimientos",   label: "Vencimientos", icon: CalendarClock, match: (p) => p.startsWith("/vencimientos") || p.startsWith("/periodos") },
-    { href: "/more",           label: "Cuenta",   icon: LayoutGrid, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") },
+    { href: "/more",           label: "Cuenta",   icon: LayoutGrid, match: (p) => p.startsWith("/more") || p.startsWith("/prestamos") || p === "/cards" || p.startsWith("/cards/new") || p.startsWith("/settings") || p.startsWith("/stats") || p.startsWith("/pagos") || p.startsWith("/cierres") || p.startsWith("/security") || p.startsWith("/help") || p.startsWith("/creditos") || p.startsWith("/deudas") || p.startsWith("/inversiones") || p.startsWith("/gastos-fijos") },
   ];
 }
 
