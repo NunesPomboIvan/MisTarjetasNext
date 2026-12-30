@@ -41,8 +41,8 @@ const expense = {
   tags: [],
 } as unknown as Expense;
 
-function renderForm() {
-  render(<ExpenseForm cards={[card]} categories={[]} expense={expense} installmentIndex={2} />);
+function renderForm(over: Partial<Expense> = {}) {
+  render(<ExpenseForm cards={[card]} categories={[]} expense={{ ...expense, ...over }} installmentIndex={2} />);
 }
 
 beforeEach(() => {
@@ -61,6 +61,53 @@ describe("ExpenseForm: importe de un consumo fijo mensual", () => {
     fireEvent.click(await screen.findByRole("button", { name: label }));
     await waitFor(() => expect(actions[action]).toHaveBeenCalledWith("e1", 2, 150, CARD_ID));
     expect(actions.updateAllInstallmentAmounts).not.toHaveBeenCalled();
+  });
+
+  it.each(["Este mes y los siguientes", "Solo este mes"])(
+    "%s: guarda también los demás datos, sin tocar los importes",
+    async (label) => {
+      renderForm();
+      fireEvent.change(screen.getByLabelText(/Descripción/), { target: { value: "Seguro auto" } });
+      fireEvent.change(screen.getByLabelText(/Importe de este mes/), { target: { value: "150" } });
+      fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+      fireEvent.click(await screen.findByRole("button", { name: label }));
+      await waitFor(() => expect(actions.updateExpense).toHaveBeenCalled());
+      expect((actions.updateExpense.mock.calls as unknown[][])[0][1]).toMatchObject({
+        description: "Seguro auto",
+        installment_amount: 100,
+        installment_amounts: { "2": 130 },
+      });
+    }
+  );
+
+  it("si cambia la fecha, el importe va al mismo mes", async () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText(/Fecha/), { target: { value: "2026-02-05" } });
+    fireEvent.change(screen.getByLabelText(/Importe de este mes/), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Solo este mes" }));
+    await waitFor(() =>
+      expect(actions.updateInstallmentAmount).toHaveBeenCalledWith("e1", 1, 150, CARD_ID)
+    );
+  });
+
+  it("si falla el guardado de los datos, no cambia el importe", async () => {
+    actions.updateExpense.mockResolvedValueOnce({ success: false });
+    renderForm();
+    fireEvent.change(screen.getByLabelText(/Importe de este mes/), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Solo este mes" }));
+    await waitFor(() => expect(actions.updateExpense).toHaveBeenCalled());
+    expect(actions.updateInstallmentAmount).not.toHaveBeenCalled();
+  });
+
+  it("en dólares conserva el tipo de cambio", async () => {
+    renderForm({ currency: "USD", exchange_rate: 1400 });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() => expect(actions.updateExpense).toHaveBeenCalled());
+    expect((actions.updateExpense.mock.calls as unknown[][])[0][1]).toMatchObject({
+      exchange_rate: 1400,
+    });
   });
 
   it("sin cambiar el importe no pisa el monto base con el del mes", async () => {
