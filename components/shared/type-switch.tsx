@@ -14,15 +14,10 @@ interface TypeSwitchProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   "aria-label"?: string;
-  /**
-   * "pill" (default) o "square": la variante de las pantallas de alta, con el
-   * formato de sus items — sólo borde, sin relleno, y el activo en azul tenue.
-   */
-  shape?: "pill" | "square";
 }
 
 /**
- * Selector de tipo compartido (Gasto | Tarjeta | Préstamo / Tarjetas | Préstamos).
+ * Selector de tipo compartido (Tarjetas | Préstamos, Pendientes | Cobrados).
  * Segmented control tipo pill, ancho completo, mismo estilo en todas las
  * pantallas. Va siempre inmediatamente debajo del `AppHeader`.
  *
@@ -39,10 +34,7 @@ export function TypeSwitch<T extends string>({
   value,
   onChange,
   "aria-label": ariaLabel = "Selector de tipo",
-  shape = "pill",
 }: TypeSwitchProps<T>) {
-  const square = shape === "square";
-  const radius = square ? "rounded-md" : "rounded-full";
   const activeIndex = Math.max(
     0,
     options.findIndex((o) => o.value === value)
@@ -52,21 +44,12 @@ export function TypeSwitch<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn(
-        "relative flex w-full border p-1",
-        square
-          ? "h-9 rounded-lg border-border bg-transparent"
-          : "h-11 rounded-full border-white/[0.07] bg-secondary"
-      )}
+      className="relative flex h-11 w-full rounded-full border border-white/[0.07] bg-secondary p-1"
     >
       {/* Pill activo deslizante */}
       <span
         aria-hidden
-        className={cn(
-          "absolute inset-y-1 left-1 transition-transform duration-200 ease-out",
-          square ? "border border-primary bg-primary/10" : "bg-primary",
-          radius
-        )}
+        className="absolute inset-y-1 left-1 rounded-full bg-primary transition-transform duration-200 ease-out"
         style={{
           width: `calc((100% - 0.5rem) / ${options.length})`,
           transform: `translateX(${activeIndex * 100}%)`,
@@ -83,16 +66,8 @@ export function TypeSwitch<T extends string>({
             aria-selected={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "relative z-10 flex-1 transition-colors",
-              radius,
-              square ? "text-[13px] font-semibold" : "text-[14px]",
-              active
-                ? square
-                  ? "text-primary"
-                  : "font-semibold text-primary-foreground"
-                : square
-                  ? "text-muted-foreground"
-                  : "font-normal text-muted-foreground"
+              "relative z-10 flex-1 rounded-full text-[14px] transition-colors",
+              active ? "font-semibold text-primary-foreground" : "font-normal text-muted-foreground"
             )}
           >
             {opt.label}

@@ -82,7 +82,7 @@ export default async function NuevoPage({
 
   return (
     <AddFlow
-      // Sin tipo: "Gasto", salvo que venga con tarjeta, comprobante o precarga.
+      // Sin tipo: "Tarjeta de crédito".
       initialMode={tipo === "prestamo" ? "prestamo" : undefined}
       spend={spend}
       today={formatDate(nowInArgentina(), "yyyy-MM-dd")}
