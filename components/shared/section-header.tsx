@@ -14,7 +14,7 @@ interface SectionHeaderProps {
 
 /**
  * Encabezado de las secciones de primer nivel que se abren desde Cuenta
- * (Tarjetas, Vencimientos, Cierres, Préstamos, Estadísticas, Ajustes…):
+ * (Tarjetas, Cierres, Préstamos, Estadísticas, Ajustes…):
  * flecha de volver sólo ícono + título grande alineado a la izquierda.
  * Las sub-pantallas (detalle, edición) usan el título chico centrado.
  */

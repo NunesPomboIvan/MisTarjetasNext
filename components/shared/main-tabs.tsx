@@ -13,7 +13,7 @@ const TABS = [
   { href: "/presupuesto", label: "Presupuesto", match: ["/presupuesto"] },
   { href: "/tarjetas", label: "Tarjetas", match: ["/tarjetas", "/cards"] },
   { href: "/vencimientos", label: "Vencimientos", match: ["/vencimientos", "/periodos"] },
-  { href: "/more", label: "Cuenta", match: ["/more"] },
+  { href: "/inversiones", label: "Inversiones", match: ["/inversiones"] },
 ];
 
 /** Cada cuánto se revisa si alguna solapa precargada venció. */

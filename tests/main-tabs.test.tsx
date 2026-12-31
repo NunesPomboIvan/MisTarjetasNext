@@ -19,7 +19,7 @@ describe("MainTabs", () => {
     ["/tarjetas", "Tarjetas"],
     ["/cards/abc", "Tarjetas"],
     ["/periodos/2026-12", "Vencimientos"],
-    ["/more", "Cuenta"],
+    ["/inversiones", "Inversiones"],
   ])("en %s marca %s", (path, label) => {
     pathname = path;
     render(<MainTabs />);
@@ -27,7 +27,7 @@ describe("MainTabs", () => {
       "Presupuesto",
       "Tarjetas",
       "Vencimientos",
-      "Cuenta",
+      "Inversiones",
     ]);
     expect(screen.getByRole("link", { current: "page" })).toHaveTextContent(label);
   });
@@ -47,7 +47,7 @@ describe("AddButton", () => {
 
 describe("BackButton", () => {
   it("en las pantallas internas suma el acceso a Inicio", () => {
-    pathname = "/inversiones";
+    pathname = "/creditos";
     render(<BackButton iconOnly />);
     expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ir al inicio" })).toHaveAttribute("href", "/presupuesto");

@@ -1,14 +1,14 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { BackHeaderSkeleton } from "@/components/shared/skeletons";
+import { LoadingBar } from "@/components/shared/skeletons";
 
 export default function Loading() {
   return (
     <div className="space-y-5">
-      <BackHeaderSkeleton />
-      <Skeleton className="h-32 w-full rounded-[20px]" />
+      <LoadingBar />
+      <Skeleton className="h-48 w-full rounded-[24px]" />
       <div className="space-y-2">
         <Skeleton className="h-3.5 w-32" />
-        <Skeleton className="h-40 w-full rounded-[20px]" />
+        <Skeleton className="h-56 w-full rounded-[24px]" />
       </div>
     </div>
   );

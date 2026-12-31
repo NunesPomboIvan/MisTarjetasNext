@@ -3,7 +3,6 @@ import { getGlobalExchangeRate } from "@/lib/exchange/server";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { forActiveTitular } from "@/lib/titulares/filter";
 import { formatDate, nowInArgentina } from "@/lib/utils";
-import { SectionHeader } from "@/components/shared/section-header";
 import { InvestmentsView } from "@/components/investments/investments-view";
 import type { BudgetFund, Investment, SavingsGoal } from "@/lib/supabase/database.types";
 
@@ -33,7 +32,7 @@ export default async function InversionesPage() {
 
   return (
     <div className="space-y-5">
-      <SectionHeader title="Inversiones" />
+      <h1 className="sr-only">Inversiones</h1>
       {error ? (
         // Tabla inexistente = migración 0025 sin aplicar.
         <p className="rounded-[20px] border border-border bg-card p-4 text-[13px] text-muted-foreground">

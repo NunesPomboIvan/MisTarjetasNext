@@ -5,7 +5,7 @@ import { resolveTitulares } from "@/lib/titulares/server";
 import { forActiveTitular } from "@/lib/titulares/filter";
 import type { BudgetLine, Category } from "@/lib/supabase/database.types";
 
-export const metadata = { title: "Renglones del presupuesto" };
+export const metadata = { title: "Configurar presupuesto" };
 
 export default async function BudgetLinesPage() {
   const supabase = await createClient();
@@ -38,7 +38,7 @@ export default async function BudgetLinesPage() {
 
   return (
     <div className="space-y-5">
-      <SectionHeader title="Renglones" backHref="/presupuesto" />
+      <SectionHeader title="Presupuesto" />
       <BudgetLinesEditor
         key={activeId ?? "all"}
         titularId={activeId}

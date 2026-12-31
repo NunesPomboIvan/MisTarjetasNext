@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Repeat,
 } from "lucide-react";
+import { SectionHeader } from "@/components/shared/section-header";
 import { SignOutButton } from "@/components/shared/sign-out-button";
 import {
   LocalUserName,
@@ -39,7 +40,7 @@ export default async function MorePage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="sr-only">Cuenta</h1>
+      <SectionHeader title="Cuenta" backHref="/presupuesto" />
 
       {/* Perfil */}
       <section className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-4">
@@ -89,8 +90,9 @@ export default async function MorePage() {
 
       {/* Finanzas: presupuesto mensual, vencimientos y plata que nos deben / debemos */}
       <MoreSection title="Finanzas">
+        {/* La configuración (renglones): el presupuesto en sí es una solapa. */}
         <MoreRow
-          href="/presupuesto"
+          href="/presupuesto/renglones"
           icon={<PiggyBank />}
           color="#2360BD"
           label="Presupuesto"
