@@ -35,21 +35,10 @@ interface CardHeroProps {
   dueReached: boolean;
   /** Hito a resaltar: "close", "due", o null si ya no queda ninguno pendiente. */
   highlightKey: "close" | "due" | null;
-  /**
-   * Versión de solo lectura (carrusel del inicio): sin navegación de período
-   * ni toggle "Pendiente de pago". Mismo formato y alto que en el detalle.
-   */
-  readOnly?: boolean;
-  /**
-   * Alto mínimo (CSS) de la tarjeta. Si sobra lugar, la línea de tiempo se
-   * va al fondo y el encabezado + monto quedan arriba. Lo usa el inicio para
-   * que la tarjeta aproveche el alto libre de la pantalla.
-   */
-  minHeight?: string;
 }
 
 /** Separa "$ 1.234,56" en símbolo/entero/decimales para achicar el símbolo y los decimales. */
-function splitAmount(formatted: string): { symbol: string; integer: string; decimals: string } | null {
+export function splitAmount(formatted: string): { symbol: string; integer: string; decimals: string } | null {
   const match = formatted.match(/^([^\d]*)([\d.]+),(\d{2})$/);
   if (!match) return null;
   const [, symbol, integer, decimals] = match;
@@ -123,8 +112,6 @@ export function CardHero({
   closeReached,
   dueReached,
   highlightKey,
-  readOnly = false,
-  minHeight,
 }: CardHeroProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -193,7 +180,6 @@ export function CardHero({
       <div
         className="relative flex flex-col overflow-hidden rounded-[28px] p-5"
         style={{
-          minHeight,
           backgroundColor: g1,
           background,
           color: fg,
@@ -264,26 +250,9 @@ export function CardHero({
               >
                 •••• {card.last_four}
               </span>
-              {/* Sin navegación de período (home): "Adicional" va junto a los
-                  últimos 4, pegado a la izquierda, sin sumar una fila. */}
-              {readOnly && card.is_extension && (
-                <span
-                  className="shrink-0 rounded-[5px] px-1.5 py-0.5 text-[9px] font-bold uppercase leading-none"
-                  style={{
-                    background: `rgba(255,255,255,${isLight ? "0.22" : "0.15"})`,
-                    color: fgMuted,
-                    letterSpacing: "0.14em",
-                  }}
-                >
-                  Adicional
-                </span>
-              )}
             </div>
           </div>
 
-          {readOnly ? (
-            <div aria-hidden />
-          ) : (
           <div
             className="inline-flex min-w-0 max-w-full items-center gap-1.5 justify-self-center rounded-full px-1"
             style={{ background: pillBg }}
@@ -315,7 +284,6 @@ export function CardHero({
               <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-          )}
 
           <div className="justify-self-end">
             <CardLogo type={card.type} size="lg" fgColor={fg} />
@@ -332,19 +300,17 @@ export function CardHero({
             className="font-display text-[24px] font-extrabold leading-none tabular-nums"
             style={{ letterSpacing: "-0.02em", color: fg }}
           />
-          {!readOnly && (
-            <CardPeriodPaidToggle
-              tone="onColor"
-              cardId={cardId}
-              periodKey={currentPeriod.key}
-              paid={paid}
-              paidDate={paidDate}
-              amount={currency === "ARS" ? saldo : undefined}
-            />
-          )}
+          <CardPeriodPaidToggle
+            tone="onColor"
+            cardId={cardId}
+            periodKey={currentPeriod.key}
+            paid={paid}
+            paidDate={paidDate}
+            amount={currency === "ARS" ? saldo : undefined}
+          />
         </div>
 
-        {card.is_extension && !readOnly && (
+        {card.is_extension && (
           <div className="relative mt-2 flex flex-wrap items-center gap-1.5">
             <span
               className="inline-flex items-center rounded-[5px] px-1.5 py-0.5 text-[9px] font-bold uppercase"

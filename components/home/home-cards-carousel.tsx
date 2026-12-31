@@ -3,10 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { CardHero } from "@/components/cards/card-hero";
+import { HomeCard } from "@/components/home/home-card";
 import { CardPressWrapper } from "@/components/cards/card-press-wrapper";
 import { cn } from "@/lib/utils";
-import type { Period } from "@/lib/periods/calculate";
 import type { Card } from "@/lib/supabase/database.types";
 
 /** Datos de la línea de tiempo del período actual, ya formateados en el servidor. */
@@ -26,7 +25,6 @@ export interface HomeCardTimeline {
 export interface HomeCardItem {
   card: Card;
   total: number;
-  period: Period;
   timeline: HomeCardTimeline;
 }
 
@@ -82,12 +80,13 @@ export function HomeCardsCarousel({ items }: HomeCardsCarouselProps) {
   if (items.length === 0) return null;
 
   return (
-    <div className="space-y-1.5">
-      {/* Carrusel con swipe horizontal. Cada card ocupa ~86% del viewport
-          para que la siguiente asome como un "peek" parejo en el borde. */}
+    <div className="space-y-[3px]">
+      {/* Carrusel con swipe horizontal. Cada card ocupa ~86% del ancho
+          para que la siguiente asome. El margen negativo lo lleva de borde a
+          borde de la pantalla: la que asoma no se corta en seco antes. */}
       <div
         ref={containerRef}
-        className="relative flex items-start snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth pb-1"
+        className="relative -mx-4 flex items-start snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-4"
         style={{
           scrollbarWidth: "none",
           msOverflowStyle: "none",
@@ -95,35 +94,21 @@ export function HomeCardsCarousel({ items }: HomeCardsCarouselProps) {
           touchAction: "pan-x",
         }}
       >
-        {items.map(({ card, total, period, timeline }) => (
+        {items.map(({ card, total, timeline }) => (
           <div
             key={card.id}
             data-card-item
             className="snap-center"
             style={{ flex: multi ? "0 0 86%" : "0 0 100%" }}
           >
-            {/* Mismo formato que el detalle de la tarjeta (CardHero), sin
-                navegación de período ni "Pendiente de pago". */}
             <CardPressWrapper
               href={`/cards/${card.id}`}
               bank={card.bank || card.name}
               lastFour={card.last_four}
               total={total}
-              className="block rounded-[28px] transition-transform duration-150 active:scale-[0.985]"
+              className="block rounded-[20px] transition-transform duration-150 active:scale-[0.985]"
             >
-              <CardHero
-                readOnly
-                card={card}
-                cardId={card.id}
-                currentPeriod={period}
-                saldo={total}
-                paid={false}
-                paidDate={null}
-                // Un poco más alta que en el detalle, escalando con el alto de
-                // pantalla; "Últimos consumos" muestra las filas que entren.
-                minHeight="clamp(205px, 26dvh, 255px)"
-                {...timeline}
-              />
+              <HomeCard card={card} total={total} timeline={timeline} />
             </CardPressWrapper>
           </div>
         ))}
@@ -137,7 +122,7 @@ export function HomeCardsCarousel({ items }: HomeCardsCarouselProps) {
           <Link
             href="/cards/new"
             aria-label="Agregar tarjeta"
-            className="focus-ring flex h-full w-full flex-col items-center justify-center gap-2 rounded-[28px] border-2 border-dashed border-border text-muted-foreground transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.18]"
+            className="focus-ring flex h-full w-full flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed border-border text-muted-foreground transition-transform duration-150 active:scale-[0.985] dark:border-white/[0.18]"
           >
             <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/15 text-primary">
               <Plus className="h-5 w-5" strokeWidth={2.4} />

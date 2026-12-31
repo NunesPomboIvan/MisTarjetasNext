@@ -20,7 +20,7 @@ export default function AppLayout({
         <NavStackProvider>
           <div className="flex min-h-full flex-col bg-background">
             {/* El safe area de abajo ya lo suma el <body> (globals.css). */}
-            <main className="flex flex-1 flex-col pb-6">
+            <main className="flex flex-1 flex-col pb-4">
               <div className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pt-6 pb-2">{children}</div>
             </main>
           </div>

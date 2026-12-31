@@ -85,7 +85,7 @@ export default async function TarjetasPage() {
     // consumos, usamos la fecha de creación para que ordene al final.
     const lastUsed = cardExpenses[0]?.expense_date ?? card.created_at.slice(0, 10);
 
-    return { card, period, total, currentPeriod, currentTotal, timeline, lastUsed };
+    return { card, period, total, currentTotal, timeline, lastUsed };
   });
 
   // Pagos próximos: tarjetas con saldo, ordenadas por fecha de vencimiento.
@@ -138,10 +138,9 @@ export default async function TarjetasPage() {
                 closeReached: c.timeline.closeReached,
                 dueReached: c.timeline.dueReached,
               }))
-                .map(({ card, currentTotal, currentPeriod, timeline }) => ({
+                .map(({ card, currentTotal, timeline }) => ({
                   card,
                   total: currentTotal,
-                  period: currentPeriod,
                   timeline: {
                     statusText: timeline.statusText,
                     closePct: timeline.closePct,

@@ -1,6 +1,16 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { RecentExpenses, type RecentExpense } from "@/components/home/recent-expenses";
+
+// jsdom no lo trae.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
 
 function expense(id: string, expense_date: string, overrides: Partial<RecentExpense> = {}): RecentExpense {
   return {

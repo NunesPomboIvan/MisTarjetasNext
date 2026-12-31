@@ -21,8 +21,8 @@ function cardLabel(card: RecentExpense["card"]): string {
   return [bank, brandAndNumber].filter(Boolean).join(" · ");
 }
 
-/** Espacio debajo de la lista: el padding inferior del layout (pb-6 + pb-2). */
-const BOTTOM_GAP = 32;
+/** Espacio debajo de la lista: el padding inferior del layout (pb-4 + pb-2). */
+const BOTTOM_GAP = 24;
 
 /** Hasta dónde puede llegar la lista: el borde de abajo menos el safe area (padding del body). */
 function bottomLimit(): number {
@@ -63,7 +63,7 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
       const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-row]"));
       let count = 0;
       for (const row of rows) {
-        // +4 por el padding inferior del contenedor (py-1).
+        // +4 por el padding inferior del contenedor (py-0.5) y el borde.
         if (row.getBoundingClientRect().bottom + 4 <= limit) count++;
         else break;
       }
@@ -126,7 +126,7 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
         )}
       </div>
 
-      <div ref={listRef} className="glass-card rounded-[20px] px-5 py-1">
+      <div ref={listRef} className="rounded-[20px] border border-border bg-card px-4 py-0.5">
         {expenses.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <p className="text-[13px] text-muted-foreground">Todavía no cargaste consumos</p>
@@ -141,7 +141,6 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
           expenses.slice(0, visibleCount).map((expense, i) => {
             const cat = expense.category;
             const bg = cat?.color_bg ?? "#DCE6F2";
-            const fg = cat?.color_text ?? "#2360BD";
             const label = cardLabel(expense.card);
             const amount = expense.recurring ? expense.installment_amount : expense.total_amount;
             return (
@@ -150,21 +149,13 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
                 <Link
                   href={`/expenses/${expense.id}`}
                   aria-label={`Ver consumo ${expense.description}`}
-                  className="group flex w-full items-center gap-3 py-2.5 text-left"
+                  className="group flex w-full items-center gap-3 py-[9px] text-left"
                 >
-                  {/* Mismo badge "3D" que el listado de cada tarjeta
-                      (ExpenseItem): marco con luz + sombra y el emoji
-                      flotando con sombra propia. */}
                   <div
-                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-[13px] text-[22px]"
-                    style={{
-                      background: `radial-gradient(130% 130% at 32% 24%, #ffffff 0%, ${bg} 72%, ${bg} 100%)`,
-                      boxShadow: `0 5px 12px -3px rgba(0,0,0,0.40), 0 2px 6px ${fg}40, inset 0 1px 1.5px rgba(255,255,255,0.95), inset 0 -2px 4px ${fg}26`,
-                    }}
+                    className="flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center rounded-[12px] text-[19px]"
+                    style={{ background: bg }}
                   >
-                    <span style={{ filter: "drop-shadow(0 2px 2px rgba(0,0,0,0.28))" }}>
-                      {cat?.emoji ?? "🧾"}
-                    </span>
+                    {cat?.emoji ?? "🧾"}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] font-semibold leading-tight text-foreground">
