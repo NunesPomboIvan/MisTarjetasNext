@@ -1,7 +1,8 @@
 "use client";
 
-import { useLayoutEffect } from "react";
-import { usePathname } from "next/navigation";
+import { useEffect, useLayoutEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { FolderNotch, FolderPanelEdge, useFolderBandThemeColor } from "./folder-tabs";
 import { GuardedLink } from "./guarded-link";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,32 @@ const TABS = [
   { href: "/more", label: "Cuenta", match: ["/more"] },
 ];
 
+/** Cada cuánto se revisa si alguna solapa precargada venció. */
+const RENEW_MS = 20_000;
+
+/**
+ * Mantiene las cuatro solapas precargadas con sus datos, para que cambiar sea
+ * instantáneo. `<Link prefetch>` las pide al aparecer y después de cada
+ * escritura, pero no cuando vencen por tiempo (staleTimes en next.config):
+ * eso se renueva acá, sólo con la app a la vista. Si siguen vigentes, no
+ * hace ningún pedido.
+ */
+function useKeepTabsWarm() {
+  const router = useRouter();
+  useEffect(() => {
+    const renew = () => {
+      if (document.visibilityState !== "visible") return;
+      for (const tab of TABS) router.prefetch(tab.href, { kind: "full" as PrefetchKind });
+    };
+    const id = window.setInterval(renew, RENEW_MS);
+    document.addEventListener("visibilitychange", renew);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", renew);
+    };
+  }, [router]);
+}
+
 /**
  * Navegación principal: solapas tipo carpeta, iguales a las de la pantalla de
  * alta (`FolderTabs`), pero cada una es un link a su pantalla. Ocupan todo el
@@ -23,6 +50,7 @@ const TABS = [
 export function MainTabs() {
   const pathname = usePathname() ?? "/";
   useFolderBandThemeColor();
+  useKeepTabsWarm();
 
   // El encabezado se conserva entre solapas y el que scrollea es el <body>
   // (ver globals.css), así que Next no vuelve arriba solo al cambiar.
@@ -44,8 +72,9 @@ export function MainTabs() {
             <GuardedLink
               key={tab.href}
               href={tab.href}
-              // Al apoyar el dedo (o pasar el mouse) pide la pantalla con sus
-              // datos, no sólo el skeleton. Ver experimental.dynamicOnHover.
+              // Con sus datos, no sólo el skeleton: al tocar ya está lista.
+              prefetch
+              // Si todavía no llegó, la pide al apoyar el dedo.
               unstable_dynamicOnHover
               aria-current={active ? "page" : undefined}
               className={cn(

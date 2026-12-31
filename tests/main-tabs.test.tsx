@@ -8,7 +8,7 @@ let pathname = "/presupuesto";
 const push = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, prefetch: vi.fn() }),
 }));
 
 beforeEach(cleanup);
