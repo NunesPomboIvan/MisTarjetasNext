@@ -119,8 +119,9 @@ export function TitularSwitcher({ titulares, activeId }: TitularSwitcherProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold text-white transition-transform active:scale-95"
-        style={{ background: active.color, border: "1.5px solid rgba(255,255,255,0.55)" }}
+        // Blanco fijo, igual que el "+": el color del titular se mezclaba con
+        // la franja azul. Ese color se sigue viendo en la lista.
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[15px] font-bold text-[#2360BD] transition-transform active:scale-95"
         aria-label={`Cambiar de titular (actual: ${active.name})`}
       >
         {active.name.charAt(0).toUpperCase()}
