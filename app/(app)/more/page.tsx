@@ -12,8 +12,6 @@ import {
   HandCoins,
   HandHelping,
   PiggyBank,
-  CalendarClock,
-  TrendingUp,
   Repeat,
 } from "lucide-react";
 import { SectionHeader } from "@/components/shared/section-header";
@@ -61,7 +59,7 @@ export default async function MorePage() {
       </section>
 
       {/* Tarjetas: gestión (editar, archivar, reordenar) y cierres. Los
-          vencimientos (tarjetas + servicios + préstamos) están en Finanzas. */}
+          vencimientos (tarjetas + servicios + préstamos) son una solapa. */}
       <MoreSection title="Tarjetas">
         <MoreRow
           href="/cards"
@@ -88,7 +86,8 @@ export default async function MorePage() {
         />
       </MoreSection>
 
-      {/* Finanzas: presupuesto mensual, vencimientos y plata que nos deben / debemos */}
+      {/* Finanzas: configuración del presupuesto, gastos fijos y plata que nos
+          deben / debemos. Vencimientos e Inversiones son solapas. */}
       <MoreSection title="Finanzas">
         {/* La configuración (renglones): el presupuesto en sí es una solapa. */}
         <MoreRow
@@ -96,12 +95,6 @@ export default async function MorePage() {
           icon={<PiggyBank />}
           color="#2360BD"
           label="Presupuesto"
-        />
-        <MoreRow
-          href="/vencimientos"
-          icon={<CalendarClock />}
-          color="#FF9F0A"
-          label="Vencimientos"
         />
         <MoreRow
           href="/gastos-fijos"
@@ -120,12 +113,6 @@ export default async function MorePage() {
           icon={<HandHelping />}
           color="#FF453A"
           label="Deudas"
-        />
-        <MoreRow
-          href="/inversiones"
-          icon={<TrendingUp />}
-          color="#30D158"
-          label="Inversiones"
           last
         />
       </MoreSection>
