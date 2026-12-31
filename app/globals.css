@@ -70,12 +70,12 @@
   --bg-secondary: #f1f1f7;
   --text-primary: #111827;
   --text-secondary: #6b7280;
-  --brand-primary: #0055A4;     /* azul francés */
+  --brand-primary: #2360BD;     /* azul francés */
   --brand-secondary: #5B8FD6;    /* azul francés claro */
-  --brand-accent: #003F7D;       /* azul francés oscuro */
+  --brand-accent: #1A4A96;       /* azul francés oscuro */
   --brand-success: #10b981;
   --app-border: #e5e7eb;
-  --halo-light: rgba(0, 85, 164, 0.18);
+  --halo-light: rgba(35, 96, 189, 0.18);
 
   /* shadcn tokens */
   --background: #f7f7fb;
@@ -84,21 +84,21 @@
   --card-foreground: #111827;
   --popover: #ffffff;
   --popover-foreground: #111827;
-  --primary: #0055A4;
+  --primary: #2360BD;
   --primary-foreground: #ffffff;
   --secondary: #f1f1f7;
   --secondary-foreground: #111827;
   --muted: #f1f1f7;
   --muted-foreground: #6b7280;
   --accent: #E6EEF8;
-  --accent-foreground: #003F7D;
+  --accent-foreground: #1A4A96;
   --destructive: #ef4444;
   --border: #e5e7eb;
   --input: #d1d5db;
-  --ring: #0055A4;
+  --ring: #2360BD;
   --radius: 0.875rem;
 
-  --chart-1: #0055A4;
+  --chart-1: #2360BD;
   --chart-2: #f59e0b;
   --chart-3: #10b981;
   --chart-4: #ef4444;
@@ -106,12 +106,12 @@
 
   --sidebar: #ffffff;
   --sidebar-foreground: #111827;
-  --sidebar-primary: #0055A4;
+  --sidebar-primary: #2360BD;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #f1f1f7;
   --sidebar-accent-foreground: #111827;
   --sidebar-border: #e5e7eb;
-  --sidebar-ring: #0055A4;
+  --sidebar-ring: #2360BD;
 }
 
 /* ─── Dark theme — opcional ────────────────────────────────────── */
@@ -123,10 +123,10 @@
   --text-secondary: #9ca3af;
   --brand-primary: #5B8FD6;
   --brand-secondary: #8DB3E6;
-  --brand-accent: #0055A4;
+  --brand-accent: #2360BD;
   --brand-success: #10b981;
   --app-border: rgba(255, 255, 255, 0.08);
-  --halo-light: rgba(0, 85, 164, 0.25);
+  --halo-light: rgba(35, 96, 189, 0.25);
 
   --background: #0b0a14;
   --foreground: #f5f5fa;
@@ -134,7 +134,7 @@
   --card-foreground: #f5f5fa;
   --popover: #15131f;
   --popover-foreground: #f5f5fa;
-  --primary: #0055A4;
+  --primary: #2360BD;
   --primary-foreground: #ffffff;
   --secondary: #1c1a26;
   --secondary-foreground: #f5f5fa;
@@ -147,7 +147,7 @@
   --input: rgba(255, 255, 255, 0.12);
   --ring: #5B8FD6;
 
-  --chart-1: #0055A4;
+  --chart-1: #2360BD;
   --chart-2: #fbbf24;
   --chart-3: #34d399;
   --chart-4: #f87171;
@@ -155,7 +155,7 @@
 
   --sidebar: #15131f;
   --sidebar-foreground: #f5f5fa;
-  --sidebar-primary: #0055A4;
+  --sidebar-primary: #2360BD;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #1c1a26;
   --sidebar-accent-foreground: #f5f5fa;
@@ -203,13 +203,13 @@
    pantalla, ese color es el azul; el degradado liso de encima mantiene el
    fondo normal en el resto. */
 .folder-band {
-  background-color: #0055A4;
+  background-color: #2360BD;
 }
 html:has(.folder-band) {
-  background-color: #0055A4;
+  background-color: #2360BD;
 }
 html:has(.folder-band) body {
-  background-color: #0055A4;
+  background-color: #2360BD;
   background-image: linear-gradient(var(--background), var(--background));
 }
 
@@ -220,7 +220,7 @@ html:has(.folder-band) .loading-bar::before {
 
 /* ─── Utility classes ─────────────────────────────────────── */
 @layer utilities {
-  /* En oscuro, el azul francés (#0055A4) queda bien como relleno pero casi no
+  /* En oscuro, el azul francés (#2360BD) queda bien como relleno pero casi no
      se lee como texto sobre fondo negro: el texto en color primario usa la
      variante clara. */
   .dark .text-primary {
@@ -229,22 +229,22 @@ html:has(.folder-band) .loading-bar::before {
 
   /* Gradiente principal — azul francés */
   .gradient-primary {
-    background: linear-gradient(135deg, #0055A4 0%, #003F7D 100%);
+    background: linear-gradient(135deg, #2360BD 0%, #1A4A96 100%);
   }
 
   .gradient-card {
-    background: linear-gradient(135deg, #0055A4 0%, #003F7D 100%);
+    background: linear-gradient(135deg, #2360BD 0%, #1A4A96 100%);
   }
 
   .gradient-text {
-    background: linear-gradient(135deg, #0055A4, #003F7D);
+    background: linear-gradient(135deg, #2360BD, #1A4A96);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
 
   .shadow-brand {
-    box-shadow: 0 8px 22px rgba(0, 85, 164, 0.35);
+    box-shadow: 0 8px 22px rgba(35, 96, 189, 0.35);
   }
 
   /* Superficie glass oscura con halo azul — usada en cards como el
@@ -264,10 +264,10 @@ html:has(.folder-band) .loading-bar::before {
      Sirve para cards/sections que quieren el look azul translúcido. */
   .glass-primary {
     color: #fff;
-    background: linear-gradient(135deg, rgba(0, 85, 164, 0.55) 0%, rgba(0, 85, 164, 0.22) 100%);
-    border: 1px solid rgba(0, 85, 164, 0.55);
+    background: linear-gradient(135deg, rgba(35, 96, 189, 0.55) 0%, rgba(35, 96, 189, 0.22) 100%);
+    border: 1px solid rgba(35, 96, 189, 0.55);
     box-shadow:
-      0 0 20px -2px rgba(0, 85, 164, 0.66),
+      0 0 20px -2px rgba(35, 96, 189, 0.66),
       inset 0 1px 0 rgba(255, 255, 255, 0.10);
     backdrop-filter: blur(20px) saturate(160%);
     -webkit-backdrop-filter: blur(20px) saturate(160%);
@@ -276,10 +276,10 @@ html:has(.folder-band) .loading-bar::before {
   /* Versión botón: agrega feedback de hover/press */
   .btn-glass-primary {
     color: #fff;
-    background: linear-gradient(135deg, rgba(0, 85, 164, 0.55) 0%, rgba(0, 85, 164, 0.22) 100%);
-    border: 1px solid rgba(0, 85, 164, 0.55);
+    background: linear-gradient(135deg, rgba(35, 96, 189, 0.55) 0%, rgba(35, 96, 189, 0.22) 100%);
+    border: 1px solid rgba(35, 96, 189, 0.55);
     box-shadow:
-      0 0 20px -2px rgba(0, 85, 164, 0.66),
+      0 0 20px -2px rgba(35, 96, 189, 0.66),
       inset 0 1px 0 rgba(255, 255, 255, 0.10);
     backdrop-filter: blur(20px) saturate(160%);
     -webkit-backdrop-filter: blur(20px) saturate(160%);
@@ -287,7 +287,7 @@ html:has(.folder-band) .loading-bar::before {
   }
   .btn-glass-primary:hover {
     box-shadow:
-      0 0 26px -2px rgba(0, 85, 164, 0.80),
+      0 0 26px -2px rgba(35, 96, 189, 0.80),
       inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
   .btn-glass-primary:active {
@@ -312,14 +312,14 @@ html:has(.folder-band) .loading-bar::before {
     box-shadow:
       0 1px 0 rgba(255, 255, 255, 0.25) inset,
       0 -1px 0 rgba(0, 0, 0, 0.12) inset,
-      0 12px 28px -6px rgba(0, 85, 164, 0.45),
+      0 12px 28px -6px rgba(35, 96, 189, 0.45),
       0 4px 10px -2px rgba(17, 24, 39, 0.08);
   }
 
   .halo-warm {
     background: radial-gradient(
       circle at top right,
-      var(--halo-light, rgba(0, 85, 164, 0.18)),
+      var(--halo-light, rgba(35, 96, 189, 0.18)),
       transparent 65%
     );
   }

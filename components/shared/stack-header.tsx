@@ -20,7 +20,7 @@ interface StackHeaderProps {
 /**
  * Header de navegación común a las pantallas apiladas (períodos, vencimientos,
  * cierres, movimientos, detalle de tarjeta). Estructura unificada:
- *  - a la izquierda, solo la flecha de "volver" (sin texto);
+ *  - a la izquierda, la flecha de "volver" y la casita de Inicio;
  *  - el título centrado horizontalmente respecto de la barra completa
  *    (posición absoluta al 50%, independiente del ancho de los elementos
  *    laterales), truncado con puntos suspensivos si es largo;
@@ -40,14 +40,14 @@ export function StackHeader({
         {title != null && (
           <h1
             className={cn(
-              "pointer-events-none absolute left-1/2 max-w-[62%] -translate-x-1/2 truncate text-center",
+              "pointer-events-none absolute left-1/2 max-w-[48%] -translate-x-1/2 truncate text-center",
               titleClassName
             )}
           >
             {title}
           </h1>
         )}
-        {right ?? <div className="h-10 w-10 shrink-0" aria-hidden />}
+        {right ?? <div className="h-10 w-[87px] shrink-0" aria-hidden />}
       </div>
     </StickyPageHeader>
   );

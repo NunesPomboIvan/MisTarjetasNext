@@ -30,14 +30,14 @@ export default async function BlockCardPage({ params }: PageProps) {
         <div className="flex items-center justify-between">
           <BackButton href={`/cards/${id}`} />
           <h1 className="text-[15px] font-semibold text-foreground">Bloquear tarjeta</h1>
-          <div className="w-10" />
+          <div className="w-[87px]" />
         </div>
       </StickyPageHeader>
 
       <div className="flex flex-col items-center px-4 pt-4 text-center">
         <div
           className="flex h-20 w-20 items-center justify-center rounded-full"
-          style={{ background: "rgba(0,85,164,0.12)" }}
+          style={{ background: "rgba(35, 96, 189,0.12)" }}
         >
           <Lock className="h-9 w-9 text-primary" />
         </div>

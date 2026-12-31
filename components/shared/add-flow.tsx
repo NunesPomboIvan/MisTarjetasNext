@@ -57,7 +57,7 @@ interface FormState {
 }
 
 /**
- * Pantalla de alta del botón (+) flotante, y también de `/expenses/new` y
+ * Pantalla de alta del botón "+", y también de `/expenses/new` y
  * `/prestamos/new`. Sin título (se sale con la cruz o el "atrás" del sistema):
  *
  *   1. Solapas Tarjeta de crédito (el consumo) | Préstamo | Gasto
@@ -112,9 +112,7 @@ export function AddFlow({
   }
 
   return (
-    // El margen negativo compensa el safe-area que el layout suma dos veces
-    // (padding de `main` + padding de `body`): sin él queda scroll vacío abajo.
-    <div className="-mb-[env(safe-area-inset-bottom)]">
+    <div>
       <div className="space-y-1">
         {feeMode ? (
           <BackButton href="/tarjetas" iconOnly />

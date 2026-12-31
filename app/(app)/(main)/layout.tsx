@@ -19,7 +19,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
           quedan fijas sólo las solapas. */}
       <div
         aria-hidden
-        className="fixed inset-x-0 top-0 z-30 mx-auto h-[env(safe-area-inset-top)] w-full max-w-lg bg-[#0055A4]"
+        className="fixed inset-x-0 top-0 z-30 mx-auto h-[env(safe-area-inset-top)] w-full max-w-lg bg-[#2360BD]"
       />
       <div className={FOLDER_BAND_MAIN} style={FOLDER_BAND_MAIN_STYLE}>
         <div className="px-4 pb-2">

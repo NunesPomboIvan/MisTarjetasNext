@@ -64,7 +64,7 @@ export default async function CierresPage() {
           {items.map(({ card, period, total, daysUntilClose }) => {
             const isToday = daysUntilClose <= 0;
             const isUrgent = daysUntilClose <= 1;
-            const accent = card.color || "#0055A4";
+            const accent = card.color || "#2360BD";
             return (
               <Link
                 key={card.id}

@@ -21,8 +21,14 @@ function cardLabel(card: RecentExpense["card"]): string {
   return [bank, brandAndNumber].filter(Boolean).join(" · ");
 }
 
-/** Margen sobre el botón "+" flotante. */
-const BOTTOM_GAP = 12;
+/** Espacio debajo de la lista: el padding inferior del layout (pb-6 + pb-2). */
+const BOTTOM_GAP = 32;
+
+/** Hasta dónde puede llegar la lista: el borde de abajo menos el safe area (padding del body). */
+function bottomLimit(): number {
+  const safeArea = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+  return window.innerHeight - safeArea - BOTTOM_GAP;
+}
 
 /** Fecha de compra en formato "29/09/2026". */
 function purchaseLabel(expenseDate: string): string {
@@ -36,7 +42,7 @@ interface RecentExpensesProps {
 /**
  * Últimos consumos cargados (orden por created_at), con acceso al listado
  * completo. La home no scrollea: se muestran tantas filas como entren por
- * encima del "+" flotante (se mide al montar y al cambiar el tamaño).
+ * encima del borde de abajo (se mide al montar y al cambiar el tamaño).
  * La home se revalida desde las server actions de consumos
  * (revalidatePath("/", "layout")), así que la lista se actualiza sola al
  * cargar, editar o borrar.
@@ -52,9 +58,8 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
   useLayoutEffect(() => {
     function measure() {
       const list = listRef.current;
-      const bar = document.querySelector<HTMLElement>("[data-add-button]");
-      if (!list || !bar) return;
-      const limit = bar.getBoundingClientRect().top - BOTTOM_GAP;
+      if (!list) return;
+      const limit = bottomLimit();
       const rows = Array.from(list.querySelectorAll<HTMLElement>("[data-row]"));
       let count = 0;
       for (const row of rows) {
@@ -69,11 +74,10 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
 
   // Al abrir la app el layout todavía se acomoda después de la primera
   // medición (fuentes, alto del carrusel, alerta de vencimiento, viewport y
-  // safe area de iOS), y la lista quedaba con una fila de más que chocaba con
-  // el "+". Volvemos a medir ante cualquiera de esos cambios: se renderizan
+  // safe area de iOS), y la lista quedaba con una fila de más que no
+  // entraba. Volvemos a medir ante cualquiera de esos cambios: se renderizan
   // todas las filas y el layout effect de arriba recorta antes del paint.
-  // Se observa lo que está por encima de la lista y la barra (no la lista en
-  // sí), así recortarla no dispara otra medición.
+  // Se observa lo que está por encima de la lista (no la lista en sí), así recortarla no dispara otra medición.
   useEffect(() => {
     const list = listRef.current;
     const section = list?.closest("section");
@@ -89,8 +93,6 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
     for (let el = section.previousElementSibling; el; el = el.previousElementSibling) {
       observer.observe(el);
     }
-    const bar = document.querySelector<HTMLElement>("[data-add-button]");
-    if (bar) observer.observe(bar);
 
     window.addEventListener("resize", remeasure);
     window.addEventListener("load", remeasure);
@@ -139,7 +141,7 @@ export function RecentExpenses({ expenses }: RecentExpensesProps) {
           expenses.slice(0, visibleCount).map((expense, i) => {
             const cat = expense.category;
             const bg = cat?.color_bg ?? "#DCE6F2";
-            const fg = cat?.color_text ?? "#0055A4";
+            const fg = cat?.color_text ?? "#2360BD";
             const label = cardLabel(expense.card);
             const amount = expense.recurring ? expense.installment_amount : expense.total_amount;
             return (

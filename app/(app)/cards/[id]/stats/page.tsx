@@ -44,7 +44,7 @@ export default async function CardStatsPage({ params }: PageProps) {
         <div className="flex items-center justify-between">
           <BackButton href={`/cards/${id}`} />
           <h1 className="text-[15px] font-semibold text-foreground">Estadísticas</h1>
-          <div className="w-10" />
+          <div className="w-[87px]" />
         </div>
       </StickyPageHeader>
 

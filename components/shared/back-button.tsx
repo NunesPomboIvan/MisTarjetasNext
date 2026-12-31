@@ -1,7 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ChevronLeft, House } from "lucide-react";
+import { isFormPath } from "./form-paths";
+import { GuardedLink } from "./guarded-link";
 import { useNavigationBlocker } from "./navigation-blocker";
 import { useNavStack } from "./nav-stack";
 
@@ -21,8 +23,14 @@ interface BackButtonProps {
   iconOnly?: boolean;
 }
 
+/**
+ * "Volver" de las pantallas internas. Fuera de las de alta y edición va unido
+ * a una casita que lleva derecho a Inicio (Presupuesto), sin tener que volver
+ * pantalla por pantalla.
+ */
 export function BackButton({ href = "/", label, iconOnly = false }: BackButtonProps) {
   const router = useRouter();
+  const pathname = usePathname() ?? "/";
   const { isBlocked, message } = useNavigationBlocker();
   const { canGoBack, parentLabel } = useNavStack();
 
@@ -32,6 +40,27 @@ export function BackButton({ href = "/", label, iconOnly = false }: BackButtonPr
     if (isBlocked && !window.confirm(message)) return;
     if (canGoBack) router.back();
     else router.push(href);
+  }
+
+  if (!isFormPath(pathname)) {
+    const half =
+      "flex h-full w-[42px] items-center justify-center text-muted-foreground transition-colors hover:text-foreground active:bg-muted";
+    return (
+      <div className="flex h-10 shrink-0 overflow-hidden rounded-full border border-border bg-card">
+        <button
+          type="button"
+          onClick={go}
+          aria-label={text === "Volver" ? "Volver" : `Volver a ${text}`}
+          className={half}
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <span aria-hidden className="my-2.5 w-px bg-border" />
+        <GuardedLink href="/presupuesto" aria-label="Ir al inicio" className={half}>
+          <House className="h-[18px] w-[18px]" />
+        </GuardedLink>
+      </div>
+    );
   }
 
   if (iconOnly) {

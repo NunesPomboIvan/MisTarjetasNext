@@ -45,7 +45,7 @@ export default async function MorePage() {
       <section className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-4">
         <div
           className="flex h-12 w-12 items-center justify-center rounded-full font-display text-[18px] font-bold text-white"
-          style={{ background: "linear-gradient(135deg, #0055A4, #003F7D)" }}
+          style={{ background: "linear-gradient(135deg, #2360BD, #1A4A96)" }}
         >
           {displayInitial ?? <LocalUserInitial fallback="U" />}
         </div>
@@ -92,7 +92,7 @@ export default async function MorePage() {
         <MoreRow
           href="/presupuesto"
           icon={<PiggyBank />}
-          color="#0055A4"
+          color="#2360BD"
           label="Presupuesto"
         />
         <MoreRow

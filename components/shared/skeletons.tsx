@@ -27,7 +27,7 @@ export function BackHeaderSkeleton({ withAction = false }: { withAction?: boolea
   return (
     <>
       <div className="flex items-center gap-3">
-        <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+        <Skeleton className="h-10 w-[87px] shrink-0 rounded-full" />
         <div className="min-w-0 flex-1 space-y-1.5">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-20" />

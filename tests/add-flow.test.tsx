@@ -3,7 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AddFlow } from "@/components/shared/add-flow";
 import type { SpendData } from "@/lib/budget/spend-server";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/nuevo",
+  useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
+}));
 vi.mock("@/components/expenses/new-expense-hero", () => ({ NewExpenseHero: () => <p>form tarjeta</p> }));
 vi.mock("@/components/loans/loan-form", () => ({ LoanForm: () => <p>form préstamo</p> }));
 vi.mock("@/components/budget/spend-form", () => ({ SpendForm: () => <p>form gasto</p> }));

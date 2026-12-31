@@ -84,7 +84,7 @@ export default async function ExpenseDetailPage({
           <h1 className="text-[15px] font-semibold text-foreground">
             Detalle del consumo
           </h1>
-          <span className="h-10 w-10" />
+          <span className="h-10 w-[87px]" />
         </div>
       </StickyPageHeader>
 

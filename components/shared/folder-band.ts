@@ -1,5 +1,5 @@
 /** Azul de la franja. El mismo valor está en globals.css (.folder-band). */
-export const FOLDER_BAND_COLOR = "#0055A4";
+export const FOLDER_BAND_COLOR = "#2360BD";
 
 /**
  * Franja azul de atrás: llega hasta el borde de arriba y queda fija al

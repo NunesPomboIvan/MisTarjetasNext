@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MainTabs } from "@/components/shared/main-tabs";
 import { AddButton } from "@/components/shared/add-button";
+import { BackButton } from "@/components/shared/back-button";
 
 let pathname = "/presupuesto";
+const push = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 beforeEach(cleanup);
@@ -32,15 +34,29 @@ describe("MainTabs", () => {
 });
 
 describe("AddButton", () => {
-  it.each(["/nuevo", "/expenses/new", "/cards/new", "/expenses/1/edit"])("no aparece en %s", (path) => {
+  it.each([
+    ["/tarjetas", "/nuevo"],
+    ["/cards/abc", "/nuevo?card_id=abc"],
+  ])("en %s abre %s", (path, href) => {
     pathname = path;
     render(<AddButton />);
-    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Agregar" }));
+    expect(push).toHaveBeenCalledWith(href);
+  });
+});
+
+describe("BackButton", () => {
+  it("en las pantallas internas suma el acceso a Inicio", () => {
+    pathname = "/inversiones";
+    render(<BackButton iconOnly />);
+    expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ir al inicio" })).toHaveAttribute("href", "/presupuesto");
   });
 
-  it("aparece en las demás", () => {
-    pathname = "/tarjetas";
-    render(<AddButton />);
-    expect(screen.getByRole("button", { name: "Agregar" })).toBeInTheDocument();
+  it("en las de alta y edición queda sólo volver", () => {
+    pathname = "/expenses/1/edit";
+    render(<BackButton />);
+    expect(screen.getByRole("button", { name: "Volver" })).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

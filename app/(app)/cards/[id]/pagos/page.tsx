@@ -63,7 +63,7 @@ export default async function CardPagosPage({ params }: PageProps) {
         <div className="flex items-center justify-between">
           <BackButton href={`/cards/${id}`} />
           <h1 className="text-[15px] font-semibold text-foreground">Próximo pago</h1>
-          <div className="w-10" />
+          <div className="w-[87px]" />
         </div>
       </StickyPageHeader>
 
@@ -90,7 +90,7 @@ export default async function CardPagosPage({ params }: PageProps) {
           </div>
           <div
             className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-2xl"
-            style={{ background: "rgba(0,85,164,0.12)" }}
+            style={{ background: "rgba(35, 96, 189,0.12)" }}
           >
             <CalendarIcon className="h-8 w-8 text-primary" />
           </div>
