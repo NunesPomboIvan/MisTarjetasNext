@@ -33,6 +33,7 @@ async function nameTaken(
 
 function revalidateCategories() {
   revalidatePath("/settings");
+  revalidatePath("/categorias");
   revalidatePath("/expenses");
   revalidatePath("/expenses/new");
   revalidatePath("/stats");

@@ -15,6 +15,7 @@ import {
   CalendarClock,
   TrendingUp,
   Repeat,
+  Shapes,
 } from "lucide-react";
 import { SignOutButton } from "@/components/shared/sign-out-button";
 import {
@@ -111,6 +112,12 @@ export default async function MorePage() {
           icon={<Repeat />}
           color="#5E5CE6"
           label="Gastos fijos"
+        />
+        <MoreRow
+          href="/categorias"
+          icon={<Shapes />}
+          color="#AF52DE"
+          label="Categorías+"
         />
         <MoreRow
           href="/creditos"
