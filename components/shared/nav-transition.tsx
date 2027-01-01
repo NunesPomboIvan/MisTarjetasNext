@@ -20,6 +20,9 @@ import { navKind, staysUnderMainHeader, type NavDirection } from "./nav-kind";
  */
 const MAX_WAIT_MS = 700;
 
+/** Si el navegador no arranca la animación en este tiempo, se navega sin ella. */
+const START_WAIT_MS = 300;
+
 type PushOptions = Parameters<ReturnType<typeof useRouter>["push"]>[1];
 
 interface NavTransitionValue {
@@ -69,9 +72,24 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
       root.dataset.nav = navKind(from, to, direction);
       root.toggleAttribute("data-nav-main", staysUnderMainHeader(from, to));
 
+      // El navegador llama a la función recién al dibujar un cuadro. Si no dibuja
+      // (página tapada, ahorro de energía) el toque no se puede perder.
+      let navigated = false;
+      const startTimer = window.setTimeout(() => {
+        navigated = true;
+        transition.skipTransition();
+        navigate();
+      }, START_WAIT_MS);
+
       const transition = document.startViewTransition(
         () =>
           new Promise<void>((resolve) => {
+            window.clearTimeout(startTimer);
+            if (navigated) {
+              resolve();
+              return;
+            }
+            navigated = true;
             const timer = window.setTimeout(() => {
               transition.skipTransition();
               done();
