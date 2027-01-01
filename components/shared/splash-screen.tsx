@@ -70,7 +70,7 @@ export function SplashScreen() {
         </div>
       </div>
       <p className="splash-title font-display">Tus finanzas</p>
-      <p className="splash-tagline">en un solo lugar</p>
+      <p className="splash-tagline">En un solo lugar</p>
     </div>
   );
 }
