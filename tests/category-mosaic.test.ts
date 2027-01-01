@@ -42,6 +42,12 @@ describe("computeMosaicMonths", () => {
     expect(m.roots[0]).toMatchObject({ id: NO_CATEGORY_ID, amount: 30 });
   });
 
+  it("resta las devoluciones", () => {
+    const m = run([expense("a", "super", 100), expense("dev", "super", -30)])["2026-04"];
+    expect(m.total).toBe(70);
+    expect(m.roots[0].items).toHaveLength(2);
+  });
+
   it("reparte las cuotas en el mes en que vence cada una", () => {
     const r = run([expense("tv", "super", 100, 3)]);
     expect(r["2026-04"].total).toBe(100);
@@ -54,6 +60,10 @@ describe("splitTiles", () => {
     const { tiles, rest } = splitTiles([500, 300, 190, 10].map((amount) => ({ amount })));
     expect(tiles).toHaveLength(3);
     expect(rest).toEqual([{ amount: 10 }]);
+  });
+  it("una categoría en negativo va a la lista, aunque sea la única", () => {
+    expect(splitTiles([{ amount: 100 }, { amount: -20 }])).toEqual({ tiles: [{ amount: 100 }], rest: [{ amount: -20 }] });
+    expect(splitTiles([{ amount: -20 }])).toEqual({ tiles: [], rest: [{ amount: -20 }] });
   });
   it("sin gastos no hay bloques", () => {
     expect(splitTiles([])).toEqual({ tiles: [], rest: [] });

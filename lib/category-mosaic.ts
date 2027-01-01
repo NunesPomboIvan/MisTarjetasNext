@@ -32,7 +32,8 @@ export interface MosaicMonth {
 /**
  * Lo gastado por categoría en cada mes. Mismo criterio que los renglones del
  * presupuesto: consumos de tarjeta, cada cuota en el mes en que vence su
- * resumen. Cada consumo va una sola vez, en su categoría principal.
+ * resumen. Acá las devoluciones restan, así el total es el de los resúmenes de
+ * las tarjetas. Cada consumo va una sola vez, en su categoría principal.
  */
 export function computeMosaicMonths({
   cards,
@@ -61,6 +62,7 @@ export function computeMosaicMonths({
     payments: [],
     months: [],
     parentOf,
+    includeRefunds: true,
   });
 
   const out: Record<string, MosaicMonth> = {};
@@ -99,10 +101,12 @@ const MAX_TILES = 9;
 
 /** Las que entran como bloque; el resto va en la lista de abajo. */
 export function splitTiles<T extends { amount: number }>(sorted: T[]): { tiles: T[]; rest: T[] } {
-  const total = sorted.reduce((s, r) => s + r.amount, 0);
-  const fits = sorted.filter((r, i) => i < MAX_TILES && r.amount / total >= MIN_SHARE).length;
+  // Una categoría con más devoluciones que gastos no tiene área: va a la lista.
+  const positive = sorted.filter((r) => r.amount > 0);
+  const total = positive.reduce((s, r) => s + r.amount, 0);
+  const fits = positive.filter((r, i) => i < MAX_TILES && r.amount / total >= MIN_SHARE).length;
   // Gasto muy repartido: igual se muestran las más grandes.
-  const count = Math.min(sorted.length, Math.max(fits, 4));
+  const count = Math.min(positive.length, Math.max(fits, 4));
   // El mínimo se mide contra lo que se dibuja: un bloque diminuto va a la lista.
   let n = count;
   let shown = sorted.slice(0, n).reduce((s, r) => s + r.amount, 0);

@@ -11,8 +11,12 @@ import type { Card, Category, Expense } from "@/lib/supabase/database.types";
 
 export const metadata = { title: "Categorías" };
 
-/** Meses para recorrer: los resúmenes que ya vencieron y las cuotas que vienen. */
-const PAST = 6;
+/**
+ * Meses para recorrer. Hacia atrás, uno menos que los resúmenes que mira
+ * computeCategorySpend: en las tarjetas que ya cerraron este mes, el más viejo
+ * que alcanza vence un mes después y el sexto mes quedaría incompleto.
+ */
+const PAST = 5;
 const FUTURE = 6;
 
 /** Lo gastado por categoría en el mes (mosaico) y el alta/edición de categorías. */

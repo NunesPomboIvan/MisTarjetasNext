@@ -78,6 +78,7 @@ export function computeCategorySpend({
   parentOf,
   links,
   categoryLabel,
+  includeRefunds = false,
 }: {
   /** Sólo las categorías conectadas a algún renglón. */
   categoryIds: string[];
@@ -93,8 +94,11 @@ export function computeCategorySpend({
   links?: BillLinks;
   /** id de categoría → nombre para mostrar. */
   categoryLabel?: Map<string, string>;
+  /** Que las devoluciones (consumos en negativo) resten, en vez de no contarse. */
+  includeRefunds?: boolean;
 }): CategorySpendByMonth {
   const out: CategorySpendByMonth = {};
+  const counts = (amount: number) => amount > 0 || (includeRefunds && amount < 0);
   if (categoryIds.length === 0) return out;
   const wanted = new Set(categoryIds);
   // Renglones a los que suma una categoría: ella y su madre.
@@ -109,7 +113,7 @@ export function computeCategorySpend({
     key: "items" | "planned",
     item: Omit<CategorySpendItem, "category">
   ) => {
-    if (!(item.amount > 0)) return;
+    if (!counts(item.amount)) return;
     const byCat = (out[month] ??= {});
     for (const t of targets(cat)) {
       const s = (byCat[t] ??= { inCards: 0, items: [], planned: [] });
@@ -128,7 +132,7 @@ export function computeCategorySpend({
       const month = format(period.due, "yyyy-MM");
       for (const e of cardExpenses) {
         const amount = getAmountInPeriodArs(e, period);
-        if (!(amount > 0)) continue;
+        if (!counts(amount)) continue;
         const idx = getInstallmentIndexInPeriod(e, period);
         const cuota = !e.recurring && e.installments > 1 && idx >= 0 ? `Cuota ${idx + 1}/${e.installments}` : null;
         add(month, e.category_id!, "items", {

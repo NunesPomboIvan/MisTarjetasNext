@@ -155,6 +155,7 @@ export function CategoriesView({
         <SelectedPanel
           look={selected}
           amount={spent.get(selected.id)?.amount ?? 0}
+          hasExpenses={spent.has(selected.id)}
           total={data.total}
           subs={childrenOf(categories, selected.id)}
           subSpend={data.subs}
@@ -264,7 +265,7 @@ function Tile({
 }) {
   const ink = inkOf(look);
   // Bajito: todo en una línea. Grande: números grandes.
-  const low = rect.h < 78;
+  const low = rect.h < 90;
   const big = rect.w > 150 && rect.h > 130;
   // Chico de ancho o de alto: letra y márgenes más chicos.
   const compact = rect.w < 105 || rect.h < 105;
@@ -321,6 +322,7 @@ function SelectedPanel({
   look,
   category,
   amount,
+  hasExpenses,
   total,
   subs,
   subSpend,
@@ -332,6 +334,7 @@ function SelectedPanel({
   /** Sin valor en "Sin categoría": no se edita. */
   category?: Category;
   amount: number;
+  hasExpenses: boolean;
   total: number;
   subs: Category[];
   subSpend: Record<string, number>;
@@ -347,7 +350,11 @@ function SelectedPanel({
           <span aria-hidden>{look.emoji}</span> {look.name}
         </h2>
         <span className="flex-shrink-0 text-[13px] tabular-nums text-muted-foreground">
-          {amount > 0 ? `${money(amount)} · ${percent(amount, total)}` : "Sin gastos"}
+          {amount > 0
+            ? `${money(amount)} · ${percent(amount, total)}`
+            : hasExpenses
+              ? money(amount)
+              : "Sin gastos"}
         </span>
       </div>
 
@@ -379,9 +386,9 @@ function SelectedPanel({
         </div>
       )}
 
-      {(amount > 0 || category) && (
+      {(hasExpenses || category) && (
         <div className="mt-4 flex gap-2">
-          {amount > 0 && (
+          {hasExpenses && (
             <Button className="h-11 flex-1" onClick={onSeeExpenses}>
               Ver consumos
             </Button>
@@ -389,7 +396,7 @@ function SelectedPanel({
           {category && (
             <Button
               variant="secondary"
-              className={cn("h-11", amount > 0 ? "w-24" : "flex-1")}
+              className={cn("h-11", hasExpenses ? "w-24" : "flex-1")}
               onClick={() => onEdit(category)}
             >
               Editar
