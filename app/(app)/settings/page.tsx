@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SettingsClient } from "./settings-client";
 import { cookies } from "next/headers";
 import { HOME_CARD_ORDER_COOKIE, parseHomeCardOrder } from "@/lib/home-card-order";
+import { missingPushConfig } from "@/lib/push/server";
 import { getMpCommissions } from "@/lib/commissions/server";
 
 export const metadata = { title: "Ajustes generales" };
@@ -27,6 +28,7 @@ export default async function SettingsPage() {
       cards={cards ?? []}
       homeCardOrder={parseHomeCardOrder(cookieStore.get(HOME_CARD_ORDER_COOKIE)?.value)}
       mpCommissions={mpCommissions}
+      pushPublicKey={missingPushConfig().length === 0 ? process.env.VAPID_PUBLIC_KEY! : null}
     />
   );
 }

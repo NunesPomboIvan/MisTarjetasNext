@@ -1,5 +1,6 @@
 import { AuthGate } from "@/components/shared/auth-gate";
 import { NavigationBlockerProvider } from "@/components/shared/navigation-blocker";
+import { DueTodayAlert } from "@/components/home/due-today-alert";
 import { NavStackProvider } from "@/components/shared/nav-stack";
 import { NavTransitionProvider } from "@/components/shared/nav-transition";
 
@@ -26,6 +27,7 @@ export default function AppLayout({
                 <div className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pt-6 pb-2">{children}</div>
               </main>
             </div>
+            <DueTodayAlert />
           </NavStackProvider>
         </NavTransitionProvider>
       </NavigationBlockerProvider>

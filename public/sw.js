@@ -61,3 +61,37 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Notificación de vencimientos (app/api/cron/due-today)
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    // Sin datos legibles igual hay que mostrar algo: iOS corta el permiso si no.
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title ?? "Mis Tarjetas", {
+      body: data.body ?? "Revisá tus vencimientos.",
+      tag: data.tag,
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      data: { url: data.url ?? "/vencimientos" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url ?? "/", self.location.origin).href;
+  event.waitUntil(
+    (async () => {
+      const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (!open) return self.clients.openWindow(url);
+      // Si está en medio de una carga, no se la saca de ahí: sólo la trae al frente.
+      const path = new URL(open.url).pathname;
+      if (!/^\/nuevo\/?$|\/(new|edit)\/?$/.test(path)) await open.navigate(url).catch(() => {});
+      return open.focus();
+    })()
+  );
+});
