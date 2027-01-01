@@ -117,7 +117,7 @@ export default async function MorePage() {
           href="/categorias"
           icon={<Shapes />}
           color="#AF52DE"
-          label="Categorías+"
+          label="Categorías"
         />
         <MoreRow
           href="/creditos"

@@ -1,6 +1,6 @@
 /**
  * lib/category-mosaic.ts
- * Datos y dibujo del mosaico de Categorías+: lo gastado por categoría en cada
+ * Datos y dibujo del mosaico de Categorías: lo gastado por categoría en cada
  * mes y el reparto de los bloques, con el área proporcional al gasto.
  */
 import { computeCategorySpend } from "@/lib/budget/categories";

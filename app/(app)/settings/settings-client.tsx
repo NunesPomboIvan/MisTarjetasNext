@@ -272,7 +272,7 @@ export function SettingsClient({
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">Mis categorías</span>
           <span className="block text-xs text-muted-foreground">
-            Crear, editar y ver el gasto en Categorías+
+            Crear, editar y ver el gasto en Categorías
           </span>
         </span>
         <ChevronRight className="h-4 w-4 flex-shrink-0 text-muted-foreground/70" />

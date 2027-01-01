@@ -53,7 +53,7 @@ const percent = (part: number, total: number) => {
 const inkOf = (c: Look) => `color-mix(in srgb, ${c.color_text} 75%, black)`;
 
 /**
- * Categorías+: el mes como mosaico (bloques del tamaño de lo gastado). Al tocar
+ * Categorías: el mes como mosaico (bloques del tamaño de lo gastado). Al tocar
  * uno, abajo aparecen sus subcategorías, sus consumos y la edición.
  */
 export function CategoriesView({
@@ -90,7 +90,7 @@ export function CategoriesView({
   return (
     <div className="space-y-3">
       <SectionHeader
-        title="Categorías+"
+        title="Categorías"
         right={
           <button
             type="button"

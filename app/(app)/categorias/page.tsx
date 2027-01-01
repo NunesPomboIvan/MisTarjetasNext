@@ -9,7 +9,7 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { CategoriesView } from "@/components/categories/categories-view";
 import type { Card, Category, Expense } from "@/lib/supabase/database.types";
 
-export const metadata = { title: "Categorías+" };
+export const metadata = { title: "Categorías" };
 
 /** Meses para recorrer: los resúmenes que ya vencieron y las cuotas que vienen. */
 const PAST = 6;
@@ -43,7 +43,7 @@ export default async function CategoriasPage() {
   if (cardsError || expensesError || categoriesError) {
     return (
       <div className="space-y-5">
-        <SectionHeader title="Categorías+" />
+        <SectionHeader title="Categorías" />
         <p className="rounded-[20px] border border-border bg-card p-4 text-[13px] text-muted-foreground">
           No se pudieron cargar las categorías. Probá de nuevo en un rato.
         </p>
