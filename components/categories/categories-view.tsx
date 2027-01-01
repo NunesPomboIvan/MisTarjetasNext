@@ -52,6 +52,12 @@ const percent = (part: number, total: number) => {
 /** El color de texto de la categoría, más oscuro para que se lea sobre su fondo. */
 const inkOf = (c: Look) => `color-mix(in srgb, ${c.color_text} 75%, black)`;
 
+/** El fondo del bloque, apenas más intenso que el pastel: no se pierde con el de la pantalla. */
+const fillOf = (c: Look) => `color-mix(in srgb, ${c.color_text} 7%, ${c.color_bg})`;
+
+/** Borde fino del mismo tono que el bloque. */
+const edgeOf = (c: Look) => `color-mix(in srgb, ${c.color_text} 35%, ${c.color_bg})`;
+
 /**
  * Categorías: el mes como mosaico (bloques del tamaño de lo gastado). Al tocar
  * uno, abajo aparecen sus subcategorías, sus consumos y la edición.
@@ -289,9 +295,9 @@ function Tile({
           !low && (compact ? "p-2.5" : "p-3")
         )}
         style={{
-          backgroundColor: look.color_bg,
+          backgroundColor: fillOf(look),
           color: ink,
-          boxShadow: active ? `inset 0 0 0 2.5px ${ink}` : undefined,
+          boxShadow: active ? `inset 0 0 0 2.5px ${ink}` : `inset 0 0 0 1px ${edgeOf(look)}`,
         }}
       >
         <span
