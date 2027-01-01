@@ -257,17 +257,22 @@ html:has(.folder-band) .loading-bar::before {
     box-shadow: 0 8px 22px rgba(35, 96, 189, 0.35);
   }
 
-  /* Superficie glass oscura con halo azul — usada en cards como el
-     "Saldo total" del home. Background oscuro (bg-card) + glow exterior. */
+  /* Superficie glass de las cards de resumen (ej. "Saldo total"). La sombra
+     cae sólo hacia abajo: si asoma por arriba, el encabezado fijo la corta y
+     se ve una línea. Para eso, desplazamiento + spread negativo >= blur. */
   .glass-card {
-    border: 1px solid rgba(255, 255, 255, 0.10);
+    border: 1px solid var(--border);
     background: color-mix(in srgb, var(--card) 85%, transparent);
-    box-shadow:
-      0 0 32px -6px rgba(91, 143, 214, 0.28),
-      0 14px 40px -12px rgba(0, 0, 0, 0.55),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    box-shadow: 0 12px 24px -12px rgba(17, 24, 39, 0.16);
     backdrop-filter: blur(24px) saturate(180%);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
+  }
+  .dark .glass-card {
+    border-color: rgba(255, 255, 255, 0.10);
+    box-shadow:
+      0 14px 28px -14px rgba(91, 143, 214, 0.28),
+      0 24px 36px -12px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
   /* Superficie glass primaria — mismo lenguaje visual que el FAB del home.
