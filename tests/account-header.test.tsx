@@ -22,10 +22,11 @@ const titulares = [
 ] as Titular[];
 
 describe("encabezado principal", () => {
-  it("la inicial y el nombre abren Cuenta", () => {
+  it("la inicial sola abre Cuenta", () => {
     render(<HeaderBar activeName="ivan perez" />);
     const link = screen.getByRole("link", { name: "Cuenta de Ivan" });
     expect(link.getAttribute("href")).toBe("/more");
+    expect(link.textContent).toBe("I");
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Agregar" })).toBeTruthy();
   });

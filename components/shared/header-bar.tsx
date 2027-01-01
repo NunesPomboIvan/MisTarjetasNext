@@ -4,7 +4,7 @@ import { capitalize } from "@/lib/utils";
 
 /**
  * Va sobre la franja azul (texto blanco).
- * Inicial y nombre del titular activo a la izquierda (abren Cuenta); el "+" a
+ * Inicial del titular activo a la izquierda (abre Cuenta); el "+" a
  * la derecha.
  */
 export function HeaderBar({
@@ -17,7 +17,7 @@ export function HeaderBar({
   const displayName = name ? capitalize(name.split(/\s+/)[0]) : "";
 
   return (
-    <div className="flex min-h-[40px] items-center justify-between gap-3">
+    <div className="flex min-h-[40px] items-center justify-between gap-3 px-1">
       <AccountButton name={displayName} />
       <AddButton />
     </div>

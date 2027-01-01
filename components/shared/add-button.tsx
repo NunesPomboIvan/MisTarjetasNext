@@ -29,7 +29,7 @@ export function AddButton() {
       onClick={handleAdd}
       aria-label="Agregar"
       // El after agranda el área táctil a 44 px sin agrandar el círculo.
-      className="relative ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#2360BD] transition-transform after:absolute after:-inset-1 active:scale-95"
+      className="relative ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#2360BD] shadow-[0_0_0_2.5px_#2360BD,0_0_0_4px_rgba(255,255,255,0.6)] transition-transform after:absolute after:-inset-1 active:scale-95"
     >
       <Plus className="h-5 w-5" strokeWidth={2.6} />
     </button>
