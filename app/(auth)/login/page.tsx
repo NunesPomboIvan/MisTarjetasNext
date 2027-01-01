@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/shared/brand-mark";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LogIn, Eye, EyeOff } from "lucide-react";
@@ -55,11 +56,9 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-background px-5">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl gradient-primary shadow-brand text-white text-2xl">
-            💳
-          </div>
+          <BrandMark className="mx-auto mb-3" />
           <h1 className="font-display text-[26px] font-bold tracking-tight text-foreground">
-            Mis Tarjetas
+            Finet
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
             Ingresá para continuar

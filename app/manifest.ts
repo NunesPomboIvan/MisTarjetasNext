@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Mis Tarjetas",
-    short_name: "Tarjetas",
-    description: "Gestión personal de tarjetas de crédito y gastos",
+    name: "Finet",
+    short_name: "Finet",
+    description: "Tus finanzas en un solo lugar",
     start_url: "/",
     display: "standalone",
     background_color: "#0b0a14",
@@ -13,19 +13,19 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["finance", "productivity"],
     icons: [
       {
-        src: "/icon-192.png",
+        src: "/icon-192.png?v=2",
         sizes: "192x192",
         type: "image/png",
         purpose: "maskable",
       },
       {
-        src: "/icon-512.png",
+        src: "/icon-512.png?v=2",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/apple-touch-icon.png",
+        src: "/apple-touch-icon.png?v=2",
         sizes: "180x180",
         type: "image/png",
       },

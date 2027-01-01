@@ -1,9 +1,9 @@
 /**
- * Service Worker — Mis Tarjetas
+ * Service Worker — Finet
  * Cache-first para shell estática, network-first para datos dinámicos.
  */
 
-const CACHE_NAME = "mis-tarjetas-v1";
+const CACHE_NAME = "finet-v1";
 const SHELL_ASSETS = [
   "/",
   "/login",

@@ -1,8 +1,9 @@
 "use client";
 
+import { BrandMark } from "@/components/shared/brand-mark";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Fingerprint, KeyRound, Loader2, ShieldAlert } from "lucide-react";
+import { Fingerprint, Loader2, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -53,7 +54,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   if (phase === "checking") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
-        <BrandLoader />
+        <BrandMark className="animate-pulse" />
       </div>
     );
   }
@@ -63,22 +64,6 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
-}
-
-/** Marca de la app latiendo suavemente — reemplaza el spinner genérico. */
-function BrandLoader() {
-  return (
-    <div
-      className="flex h-16 w-16 animate-pulse items-center justify-center rounded-3xl text-white"
-      style={{
-        background:
-          "linear-gradient(135deg, oklch(0.62 0.16 35) 0%, oklch(0.55 0.18 25) 100%)",
-        boxShadow: "0 12px 32px oklch(0.55 0.18 25 / 0.35)",
-      }}
-    >
-      <KeyRound className="h-7 w-7" />
-    </div>
-  );
 }
 
 function formatCountdown(ms: number): string {
@@ -167,19 +152,10 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-6">
       <div className="w-full max-w-sm space-y-6 text-center">
-        <div
-          className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl text-white"
-          style={{
-            background:
-              "linear-gradient(135deg, oklch(0.62 0.16 35) 0%, oklch(0.55 0.18 25) 100%)",
-            boxShadow: "0 12px 32px oklch(0.55 0.18 25 / 0.35)",
-          }}
-        >
-          <KeyRound className="h-7 w-7" />
-        </div>
+        <BrandMark className="mx-auto" />
         <div className="space-y-1">
           <h1 className="font-display text-[22px] font-bold tracking-tight text-foreground">
-            Mis Tarjetas
+            Finet
           </h1>
           <p className="text-[13px] text-muted-foreground">
             Desbloqueá para continuar

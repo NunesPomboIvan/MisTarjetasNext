@@ -355,13 +355,12 @@ export default function HelpPage() {
           </div>
           <div className="min-w-0">
             <h2 className="text-[16px] font-semibold text-foreground">
-              ¿Qué es Mis Tarjetas?
+              ¿Qué es Finet?
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
-              Una app pensada para llevar el control de tus tarjetas de crédito.
-              Cargás tus consumos, vencimientos y cuotas en un solo lugar y
-              siempre sabés cuánto vas a pagar este mes, cuándo cierra cada
-              tarjeta y cómo se reparte el gasto.
+              Tus finanzas en un solo lugar: presupuesto, tarjetas, vencimientos,
+              préstamos e inversiones. Cargás tus movimientos y siempre sabés
+              cuánto vas a pagar este mes, qué vence y en qué se va la plata.
             </p>
           </div>
         </div>

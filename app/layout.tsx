@@ -15,14 +15,14 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "Mis Tarjetas",
-    template: "%s | Mis Tarjetas",
+    default: "Finet",
+    template: "%s | Finet",
   },
-  description: "Gestión personal de tarjetas de crédito y gastos",
+  description: "Tus finanzas en un solo lugar",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Mis Tarjetas",
+    title: "Finet",
   },
   formatDetection: {
     telephone: false,
