@@ -28,6 +28,8 @@ interface CardPeriodPaidToggleProps {
   tone?: "neutral" | "onColor";
   /** Total del resumen en pesos: con él se puede elegir desde dónde se pagó. */
   amount?: number;
+  /** Banco de la tarjeta: si hay un lugar de ese banco, se paga desde ahí. */
+  bank?: string;
 }
 
 /** Vibración liviana al togglear (no-op donde no está soportado). */
@@ -52,6 +54,7 @@ export function CardPeriodPaidToggle({
   paidDate,
   tone = "neutral",
   amount,
+  bank,
 }: CardPeriodPaidToggleProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -61,9 +64,11 @@ export function CardPeriodPaidToggle({
 
   async function apply(next: boolean) {
     // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    // Si hay un lugar del mismo banco, no se pregunta.
     let fundId: string | null = null;
+    let autoFund: string | null = null;
     if (next && amount != null && amount > 0) {
-      const picked = await pick({ kind: "payment" });
+      const picked = await pick({ kind: "payment", bank, onAutoPick: (name) => (autoFund = name) });
       if (picked === undefined) return;
       fundId = picked;
     }
@@ -74,7 +79,13 @@ export function CardPeriodPaidToggle({
         router.refresh();
         return;
       }
-      toast.success(next ? "Período marcado como pagado" : "Período marcado como no pagado");
+      toast.success(
+        !next
+          ? "Período marcado como no pagado"
+          : autoFund
+            ? `Pagado desde ${autoFund}`
+            : "Período marcado como pagado"
+      );
       router.refresh();
     });
   }

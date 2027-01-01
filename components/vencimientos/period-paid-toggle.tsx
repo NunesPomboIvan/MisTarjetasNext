@@ -30,6 +30,8 @@ type Props =
       status: PeriodItemStatus;
       /** Total del resumen: el monto del movimiento si se elige desde dónde se pagó. */
       amount?: number;
+      /** Banco de la tarjeta: si hay un lugar de ese banco, se paga desde ahí. */
+      bank?: string;
     }
   | { kind: "loan"; installmentId: string; status: PeriodItemStatus };
 
@@ -47,9 +49,15 @@ export function PeriodPaidToggle(props: Props) {
 
   async function toggle() {
     // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    // Tarjetas: si hay un lugar del mismo banco, no se pregunta.
     let fundId: string | null = null;
+    let autoFund: string | null = null;
     if (!paid && (props.kind === "loan" || (props.amount ?? 0) > 0)) {
-      const picked = await pick({ kind: "payment" });
+      const picked = await pick({
+        kind: "payment",
+        bank: props.kind === "card" ? props.bank : null,
+        onAutoPick: (name) => (autoFund = name),
+      });
       if (picked === undefined) return;
       fundId = picked;
     }
@@ -68,7 +76,7 @@ export function PeriodPaidToggle(props: Props) {
         router.refresh();
         return;
       }
-      toast.success(paid ? "Marcado como pendiente" : "Marcado como pagado");
+      toast.success(paid ? "Marcado como pendiente" : autoFund ? `Pagado desde ${autoFund}` : "Marcado como pagado");
       router.refresh();
     });
   }

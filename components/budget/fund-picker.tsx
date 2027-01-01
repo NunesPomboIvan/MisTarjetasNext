@@ -12,6 +12,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { FUND_COLOR, FUND_ICON, FundIconRow } from "@/components/budget/funds-sheet";
+import { fundForBank } from "@/lib/budget/bank-fund";
 import { CARD_TYPE_LABEL } from "@/lib/cards/card-type-label";
 import type { CardType } from "@/lib/supabase/database.types";
 
@@ -34,6 +35,13 @@ interface PickOptions {
   kind: "payment" | "income";
   /** Qué se paga / cobra (ej. "Luz · $ 25.000,00"). */
   description?: string;
+  /**
+   * Banco de la tarjeta cuyo resumen se paga: si hay un lugar de ese banco
+   * se usa sin preguntar.
+   */
+  bank?: string | null;
+  /** Se usó el lugar del mismo banco sin preguntar. */
+  onAutoPick?: (fundName: string) => void;
 }
 
 interface PaymentPickOptions {
@@ -63,7 +71,8 @@ function loadFunds(kind: "payment" | "income") {
 /**
  * Selector opcional del lugar (dinero disponible) al marcar algo como
  * pagado o cobrado. `pick()` devuelve el lugar, null ("Omitir") o undefined
- * si se cerró. Sin lugares cargados no pregunta: devuelve null.
+ * si se cerró. Sin lugares cargados no pregunta: devuelve null. Con `bank`
+ * (resumen de tarjeta) usa el lugar del mismo banco, si hay uno solo.
  *
  * `pickPayment()` (pagar un servicio) suma las tarjetas de crédito arriba y
  * puede devolver `{ cardId }`. Con tarjetas pregunta aunque no haya lugares.
@@ -82,6 +91,15 @@ export function useFundPicker() {
   }
 
   async function pick(options: PickOptions): Promise<FundPick> {
+    if (options.bank) {
+      const { funds } = await loadFunds(options.kind);
+      const same = fundForBank(options.bank, funds);
+      if (same) {
+        cache.clear();
+        options.onAutoPick?.(same.name);
+        return same.id;
+      }
+    }
     return (await open(options, [])) as FundPick;
   }
 

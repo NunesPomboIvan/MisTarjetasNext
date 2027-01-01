@@ -426,7 +426,9 @@ function DueRow({
     if (!item.toggle) return;
     const run = item.toggle;
     // Al pagar: "¿Desde dónde pagaste?" (opcional). Cerrar = no se marca.
+    // Resumen de tarjeta: si hay un lugar del mismo banco, no se pregunta.
     let fundId: string | null = null;
+    let autoFund: string | null = null;
     if (!item.paid) {
       const description =
         item.amount != null ? `${item.name} · ${formatCurrency(item.amount, item.currency)}` : item.name;
@@ -434,7 +436,12 @@ function DueRow({
       const payWithCard = item.payWithCard;
       const picked = payWithCard
         ? await pickPayment({ description, cards, preferredCardId: item.bill?.card_id })
-        : await pick({ kind: "payment", description });
+        : await pick({
+            kind: "payment",
+            description,
+            bank: item.kind === "card" ? item.name : null,
+            onAutoPick: (name) => (autoFund = name),
+          });
       if (picked === undefined) return;
       if (picked !== null && typeof picked === "object") {
         startTransition(async () => {
@@ -450,6 +457,7 @@ function DueRow({
     startTransition(async () => {
       const r = await run(!item.paid, fundId);
       if (!r.success) toast.error(r.error ?? "No se pudo guardar");
+      else if (autoFund) toast.success(`Pagado desde ${autoFund}`);
       router.refresh();
     });
   }

@@ -105,6 +105,7 @@ export function PeriodCardRow({
           periodKey={item.periodKey}
           status={item.status}
           amount={item.amount}
+          bank={item.name}
         />
       </div>
     </div>

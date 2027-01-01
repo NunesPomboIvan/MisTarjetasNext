@@ -241,6 +241,8 @@ export interface MovementFundOption {
   name: string;
   kind: BudgetFund["kind"];
   currency: BudgetFund["currency"];
+  /** false = fuera del mes (ej. un plazo fijo). */
+  in_budget?: boolean;
 }
 
 /**
@@ -272,7 +274,7 @@ export async function listMovementFunds(
   const own = forActiveTitular((funds ?? []) as BudgetFund[], titulares, activeId);
   const ids = new Set(own.map((f) => f.id));
   return {
-    funds: own.map((f) => ({ id: f.id, name: f.name, kind: f.kind, currency: f.currency })),
+    funds: own.map((f) => ({ id: f.id, name: f.name, kind: f.kind, currency: f.currency, in_budget: f.in_budget })),
     lastFundId: lastUsedFundId((recent ?? []).filter((m) => ids.has(m.fund_id))),
   };
 }

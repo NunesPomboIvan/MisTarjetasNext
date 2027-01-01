@@ -307,6 +307,7 @@ export function CardHero({
             paid={paid}
             paidDate={paidDate}
             amount={currency === "ARS" ? saldo : undefined}
+            bank={title}
           />
         </div>
 
