@@ -213,6 +213,16 @@ html:has(.folder-band) body {
   background-image: linear-gradient(var(--background), var(--background));
 }
 
+/* Mientras se ve la pantalla de carga, la barra de estado va de su color. */
+html:not([data-splash="off"]):has(.splash),
+html:not([data-splash="off"]):has(.splash) body {
+  background-color: #fff;
+}
+html.dark:not([data-splash="off"]):has(.splash),
+html.dark:not([data-splash="off"]):has(.splash) body {
+  background-color: #0b0a14;
+}
+
 /* La barra de carga cae sobre la franja: en blanco para que se vea. */
 html:has(.folder-band) .loading-bar::before {
   background: #fff;
@@ -294,18 +304,157 @@ html:has(.folder-band) .loading-bar::before {
     transform: scale(0.97);
   }
 
-  /* ─── Splash screen: una sola revelación estática, sin loops ni bounce ─── */
-  @keyframes splash-reveal {
-    from { opacity: 0; transform: translateY(6px) scale(0.98); }
-    to   { opacity: 1; transform: translateY(0) scale(1); }
+  /* ─── Pantalla de carga (SplashScreen) ───────────────────────
+     Encajan 0–1 s y a los 1,65 s sube el telón. Sólo transform y
+     opacity, para que no se trabe mientras carga la app. */
+  .splash {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    color: var(--foreground);
+    background: #fff;
+    box-shadow: 0 10px 40px rgba(17, 24, 39, 0.22);
+    border-radius: 0 0 36px 36px;
+    /* Más alta que la pantalla: las esquinas redondas se ven recién al subir. */
+    bottom: -36px;
+    padding-bottom: 36px;
+    animation: splash-lift 0.55s cubic-bezier(0.7, 0, 0.25, 1) 1.65s forwards;
   }
-  .splash-mark {
-    opacity: 0;
-    animation: splash-reveal 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  .dark .splash {
+    background: #0b0a14;
   }
-  .splash-text {
-    opacity: 0;
-    animation: splash-reveal 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+  html[data-splash="off"] .splash {
+    display: none;
+  }
+  .splash-glow {
+    position: absolute;
+    width: 560px;
+    height: 560px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(35, 96, 189, 0.13), transparent 65%);
+    animation: splash-glow 1.1s ease-out both;
+  }
+  .splash-mosaic {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, 88px);
+    grid-auto-rows: 88px;
+    gap: 8px;
+    margin-bottom: 36px;
+    /* Al encajar las cuatro, un latido corto. */
+    animation: splash-beat 0.4s ease-in-out 0.95s;
+  }
+  .splash-tile {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 16px;
+    box-shadow: 0 14px 28px -14px rgba(6, 22, 54, 0.4);
+    animation: splash-join 0.8s cubic-bezier(0.2, 1.2, 0.35, 1) both;
+  }
+  .splash-tile > svg {
+    width: 48px;
+    height: 48px;
+  }
+  /* La esquina de afuera más redonda: juntas forman una sola pieza. */
+  .splash-tile-budget {
+    --splash-from: translate(-60vw, -45vh) rotate(-50deg);
+    border-top-left-radius: 34px;
+    background: linear-gradient(135deg, #3b82e6, #2360BD);
+  }
+  .splash-tile-cards {
+    --splash-from: translate(60vw, -45vh) rotate(50deg);
+    border-top-right-radius: 34px;
+    background: linear-gradient(135deg, #8b6cf5, #5b38cf);
+    animation-delay: 0.08s;
+  }
+  .splash-tile-dues {
+    --splash-from: translate(-60vw, 45vh) rotate(50deg);
+    border-bottom-left-radius: 34px;
+    background: linear-gradient(135deg, #ffb63d, #f08a00);
+    animation-delay: 0.16s;
+  }
+  .splash-tile-invest {
+    --splash-from: translate(60vw, 45vh) rotate(-50deg);
+    border-bottom-right-radius: 34px;
+    background: linear-gradient(135deg, #34c77b, #12935a);
+    animation-delay: 0.24s;
+  }
+  .splash-donut {
+    animation: splash-spin 1.1s cubic-bezier(0.3, 0, 0.2, 1) 0.3s both;
+  }
+  .splash-pop {
+    animation: splash-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) 0.6s both;
+  }
+  .splash-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    width: 42px;
+    height: 40px;
+  }
+  .splash-bars > i {
+    flex: 1;
+    border-radius: 4px;
+    background: #fff;
+    transform-origin: bottom;
+    animation: splash-grow 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) 0.7s both;
+  }
+  .splash-bars > i:nth-child(2) { animation-delay: 0.8s; }
+  .splash-bars > i:nth-child(3) { animation-delay: 0.9s; }
+  .splash-title,
+  .splash-tagline {
+    position: relative;
+    animation: splash-rise 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both;
+  }
+  .splash-title {
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .splash-tagline {
+    margin-top: 6px;
+    font-size: 19px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    animation-delay: 0.62s;
+  }
+  @keyframes splash-join {
+    from { transform: var(--splash-from); }
+  }
+  @keyframes splash-beat {
+    50% { transform: scale(1.06); }
+  }
+  @keyframes splash-spin {
+    from { transform: rotate(-270deg); }
+  }
+  @keyframes splash-pop {
+    from { transform: scale(0.4); }
+  }
+  @keyframes splash-grow {
+    from { transform: scaleY(0.1); }
+  }
+  @keyframes splash-glow {
+    from { opacity: 0; transform: scale(0.5); }
+  }
+  @keyframes splash-rise {
+    from { opacity: 0; transform: translateY(14px); }
+  }
+  @keyframes splash-lift {
+    to { transform: translateY(-101%); visibility: hidden; }
+  }
+  @keyframes splash-fade {
+    to { opacity: 0; visibility: hidden; }
+  }
+  /* Con "Reducir movimiento": quieta, y se va con un fundido. */
+  @media (prefers-reduced-motion: reduce) {
+    .splash { animation: splash-fade 0.3s ease 1.2s forwards; }
+    .splash *, .splash-bars > i:nth-child(n) { animation: none; }
   }
 
   .shadow-brand-glow {

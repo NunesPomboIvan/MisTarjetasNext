@@ -3,7 +3,7 @@ import { Inter } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
 import { PWARegister } from "@/components/shared/pwa-register";
-import { SplashScreen } from "@/components/shared/splash-screen";
+import { SplashScreen, SplashSeenScript } from "@/components/shared/splash-screen";
 import "./globals.css";
 
 const inter = Inter({
@@ -51,6 +51,7 @@ export default function RootLayout({
   return (
     <html lang="es" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <body className="min-h-full antialiased">
+        <SplashSeenScript />
         <ThemeProvider
           attribute="class"
           defaultTheme="system"
