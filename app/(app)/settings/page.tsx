@@ -10,13 +10,7 @@ export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  const [{ data: categories }, { data: cards }, mpCommissions] = await Promise.all([
-    supabase
-      .from("categories")
-      .select("*")
-      .or(`user_id.eq.${user!.id},user_id.is.null`)
-      .order("is_preset", { ascending: false })
-      .order("name"),
+  const [{ data: cards }, mpCommissions] = await Promise.all([
     supabase
       .from("cards")
       .select("id, name, bank, last_four, is_extension, type")
@@ -30,7 +24,6 @@ export default async function SettingsPage() {
 
   return (
     <SettingsClient
-      categories={categories ?? []}
       cards={cards ?? []}
       homeCardOrder={parseHomeCardOrder(cookieStore.get(HOME_CARD_ORDER_COOKIE)?.value)}
       mpCommissions={mpCommissions}

@@ -76,7 +76,7 @@ const SECTIONS: Array<{
     icon: <Folder className="h-5 w-5" />,
     title: "Categorías",
     body:
-      "Cada consumo puede tener una categoría con emoji y color. Vienen categorías predefinidas (Comida, Transporte, etc.) y podés crear las tuyas desde Ajustes generales → Mis categorías. El emoji se puede tipear libremente — no estás limitado al teclado por defecto.",
+      "Cada consumo puede tener una categoría con emoji y color. Vienen categorías predefinidas (Comida, Transporte, etc.) y podés crear las tuyas desde Cuenta → Categorías. El emoji se puede tipear libremente — no estás limitado al teclado por defecto.",
     accent: [0.62, 0.22, 295], // violeta
   },
   {

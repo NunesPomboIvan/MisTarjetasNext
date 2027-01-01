@@ -64,6 +64,7 @@ function routeLabel(path: string): string {
   if (clean.startsWith("/cards/")) return "Tarjeta";
   if (clean === "/prestamos") return "Préstamos";
   if (clean.startsWith("/prestamos/")) return "Préstamo";
+  if (clean === "/categorias") return "Categorías";
   if (clean === "/cierres") return "Cierres";
   if (clean === "/expenses") return "Consumos";
   if (clean.startsWith("/stats")) return "Estadísticas";

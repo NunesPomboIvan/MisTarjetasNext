@@ -13,6 +13,7 @@ import {
   HandHelping,
   PiggyBank,
   Repeat,
+  Tags,
 } from "lucide-react";
 import { SectionHeader } from "@/components/shared/section-header";
 import { SignOutButton } from "@/components/shared/sign-out-button";
@@ -58,7 +59,7 @@ export default async function MorePage() {
         </div>
       </section>
 
-      {/* Tarjetas: gestión (editar, archivar, reordenar) y cierres. Los
+      {/* Tarjetas: gestión (editar, archivar, reordenar), cierres y categorías. Los
           vencimientos (tarjetas + servicios + préstamos) son una solapa. */}
       <MoreSection title="Tarjetas">
         <MoreRow
@@ -72,6 +73,12 @@ export default async function MorePage() {
           icon={<CalendarCheck />}
           color="#BF5AF2"
           label="Cierre de tarjetas"
+        />
+        <MoreRow
+          href="/categorias"
+          icon={<Tags />}
+          color="#FF9F0A"
+          label="Categorías"
           last
         />
       </MoreSection>
