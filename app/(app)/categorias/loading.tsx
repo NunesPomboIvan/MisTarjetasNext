@@ -3,11 +3,11 @@ import { TitleHeaderSkeleton } from "@/components/shared/skeletons";
 
 export default function Loading() {
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <TitleHeaderSkeleton />
-      {Array.from({ length: 2 }).map((_, i) => (
-        <Skeleton key={i} className="h-64 w-full rounded-2xl" />
-      ))}
+      <Skeleton className="h-12 w-full rounded-[14px]" />
+      <Skeleton className="h-[440px] w-full rounded-[20px]" />
+      <Skeleton className="h-36 w-full rounded-[20px]" />
     </div>
   );
 }
