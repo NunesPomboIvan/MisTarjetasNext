@@ -16,6 +16,11 @@ const TABS = [
   { href: "/inversiones", label: "Inversiones", match: ["/inversiones"] },
 ];
 
+/** Solapa a la que pertenece una ruta (-1 si ninguna). */
+export function mainTabIndex(path: string) {
+  return TABS.findIndex((t) => t.match.some((m) => path === m || path.startsWith(`${m}/`)));
+}
+
 /** Cada cuánto se revisa si alguna solapa precargada venció. */
 const RENEW_MS = 20_000;
 
@@ -69,9 +74,7 @@ export function MainTabs() {
   }
   const shown = tapped ?? pathname;
 
-  const activeIndex = TABS.findIndex((t) =>
-    t.match.some((m) => shown === m || shown.startsWith(`${m}/`))
-  );
+  const activeIndex = mainTabIndex(shown);
   const last = TABS.length - 1;
 
   return (
