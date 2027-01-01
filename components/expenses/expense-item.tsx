@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { useTransition, useState } from "react";
 import { toast } from "sonner";
 import { Trash2, Pencil, Copy, Check, Lock, Repeat } from "lucide-react";
@@ -53,6 +54,7 @@ export function ExpenseItem({
   onSelectToggle,
 }: ExpenseItemProps) {
   const router = useRouter();
+  const nav = useNavTransition();
   const [isPending, startTransition] = useTransition();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -111,7 +113,7 @@ export function ExpenseItem({
       return;
     }
     if (!longPressedRef.current && !movedRef.current) {
-      router.push(detailHref);
+      nav.push(detailHref);
     }
     startRef.current = null;
   }
@@ -123,7 +125,7 @@ export function ExpenseItem({
 
   function handleEdit() {
     setMenuOpen(false);
-    if (editHref) router.push(editHref);
+    if (editHref) nav.push(editHref);
     else onEdit?.(expense.id);
   }
 
@@ -201,7 +203,7 @@ export function ExpenseItem({
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             if (selectionMode) onSelectToggle?.(expense.id);
-            else router.push(detailHref);
+            else nav.push(detailHref);
           }
         }}
         className={cn(

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { AlertTriangle } from "lucide-react";
 import {
   AlertDialog,

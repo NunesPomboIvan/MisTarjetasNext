@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { Money } from "@/components/shared/money";
 import { parseLocalDate } from "@/lib/periods/calculate";
 import { cn, formatDate } from "@/lib/utils";

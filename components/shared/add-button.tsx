@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { useNavigationBlocker } from "./navigation-blocker";
+import { useNavTransition } from "./nav-transition";
 
 /**
  * Botón "+" de las pantallas principales: arriba a la derecha, sobre la franja
@@ -12,15 +14,23 @@ import { useNavigationBlocker } from "./navigation-blocker";
 export function AddButton() {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
+  const nav = useNavTransition();
   const { isBlocked, message } = useNavigationBlocker();
 
   // Dentro de una tarjeta concreta (detalle) abre el alta con esa tarjeta
   // preseleccionada; en el resto, sin preselección.
   const cardMatch = pathname.match(/^\/cards\/([^/]+)/);
 
+  const href = cardMatch ? `/nuevo?card_id=${cardMatch[1]}` : "/nuevo";
+
+  // Precargada, para que la pantalla suba apenas se toca.
+  useEffect(() => {
+    router.prefetch(href);
+  }, [router, href]);
+
   function handleAdd() {
     if (isBlocked && !window.confirm(message)) return;
-    router.push(cardMatch ? `/nuevo?card_id=${cardMatch[1]}` : "/nuevo");
+    nav.push(href);
   }
 
   return (

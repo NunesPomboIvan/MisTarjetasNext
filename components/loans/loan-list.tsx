@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { Archive, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { LoanSummaryCard } from "@/components/loans/loan-summary-card";

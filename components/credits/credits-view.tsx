@@ -3,7 +3,7 @@
 import { createContext, useContext, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Minus, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import {
   createCredit,

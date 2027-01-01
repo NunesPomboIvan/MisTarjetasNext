@@ -45,7 +45,7 @@ export default async function NewExpensePage({
   ]);
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-8 duration-300 ease-out">
+    <div>
       <AddFlow
         spend={spend}
         today={formatDate(nowInArgentina(), "yyyy-MM-dd")}

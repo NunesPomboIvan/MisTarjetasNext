@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { CardLogo } from "./card-logo";
 import { Money } from "@/components/shared/money";
 import type { Card } from "@/lib/supabase/database.types";

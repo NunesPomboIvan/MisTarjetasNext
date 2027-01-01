@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { toast } from "sonner";
 import { ChevronDown, Plus } from "lucide-react";
 
@@ -40,6 +41,7 @@ interface SpendFormProps {
  */
 export function SpendForm({ data, today, formId, onStateChange }: SpendFormProps) {
   const router = useRouter();
+  const nav = useNavTransition();
   const [saving, startSaving] = React.useTransition();
   const { lines, funds } = data;
 
@@ -136,7 +138,7 @@ export function SpendForm({ data, today, formId, onStateChange }: SpendFormProps
         <p className="text-sm text-muted-foreground">
           Necesitás un renglón de gastos en el presupuesto para cargar un gasto.
         </p>
-        <Button className="gradient-primary shadow-brand" onClick={() => router.push("/presupuesto/renglones")}>
+        <Button className="gradient-primary shadow-brand" onClick={() => nav.push("/presupuesto/renglones")}>
           Ir a renglones
         </Button>
       </div>
@@ -149,7 +151,7 @@ export function SpendForm({ data, today, formId, onStateChange }: SpendFormProps
         <p className="text-sm text-muted-foreground">
           Necesitás un lugar con plata (banco, billetera o efectivo) para cargar un gasto.
         </p>
-        <Button className="gradient-primary shadow-brand" onClick={() => router.push("/presupuesto?lugares=1")}>
+        <Button className="gradient-primary shadow-brand" onClick={() => nav.push("/presupuesto?lugares=1")}>
           Agregar banco o efectivo
         </Button>
       </div>
@@ -312,7 +314,7 @@ export function SpendForm({ data, today, formId, onStateChange }: SpendFormProps
               icon={Plus}
               action
               label="Agregar banco o efectivo"
-              onClick={() => router.push("/presupuesto?lugares=1")}
+              onClick={() => nav.push("/presupuesto?lugares=1")}
             />
           </div>
         </SheetContent>

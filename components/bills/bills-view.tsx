@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { toast } from "sonner";
 import {
   Check,

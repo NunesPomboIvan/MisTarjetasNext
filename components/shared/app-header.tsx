@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { Check, ChevronLeft } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { StickyPageHeader } from "./sticky-page-header";
 import { useNavigationBlocker } from "./navigation-blocker";
 import { useNavStack } from "./nav-stack";
+import { useNavTransition } from "./nav-transition";
 
 export interface AppHeaderAction {
   /** Texto para lectores de pantalla. Por defecto "Guardar". */
@@ -46,7 +46,7 @@ interface AppHeaderProps {
  * separando toda la zona de cabecera del contenido.
  */
 export function AppHeader({ title, onBack, backHref = "/", action }: AppHeaderProps) {
-  const router = useRouter();
+  const nav = useNavTransition();
   const { isBlocked, message } = useNavigationBlocker();
   const { canGoBack } = useNavStack();
 
@@ -56,8 +56,8 @@ export function AppHeader({ title, onBack, backHref = "/", action }: AppHeaderPr
       return;
     }
     if (isBlocked && !window.confirm(message)) return;
-    if (canGoBack) router.back();
-    else router.push(backHref);
+    if (canGoBack) nav.back();
+    else nav.pushBack(backHref);
   }
 
   const actionDisabled = action?.enabled === false;
