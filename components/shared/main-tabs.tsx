@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { FolderNotch, FolderPanelEdge, useFolderBandThemeColor } from "./folder-tabs";
@@ -58,8 +58,19 @@ export function MainTabs() {
     document.body.scrollTop = 0;
   }, [pathname]);
 
+  // La solapa tocada se marca en el momento, sin esperar a que se arme la
+  // pantalla nueva (Next recién cambia la ruta cuando está lista). Al cambiar
+  // la ruta se olvida y vuelve a mandar la URL.
+  const [tapped, setTapped] = useState<string | null>(null);
+  const [lastPathname, setLastPathname] = useState(pathname);
+  if (lastPathname !== pathname) {
+    setLastPathname(pathname);
+    setTapped(null);
+  }
+  const shown = tapped ?? pathname;
+
   const activeIndex = TABS.findIndex((t) =>
-    t.match.some((m) => pathname === m || pathname.startsWith(`${m}/`))
+    t.match.some((m) => shown === m || shown.startsWith(`${m}/`))
   );
   const last = TABS.length - 1;
 
@@ -76,9 +87,10 @@ export function MainTabs() {
               prefetch
               // Si todavía no llegó, la pide al apoyar el dedo.
               unstable_dynamicOnHover
+              onNavigate={() => setTapped(tab.href)}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex h-12 flex-auto items-center justify-center whitespace-nowrap px-2 text-[14px] outline-none transition-colors focus-visible:underline max-[374px]:px-1 max-[374px]:text-[12.5px]",
+                "relative flex h-12 flex-auto items-center justify-center whitespace-nowrap px-2 text-[14px] outline-none [-webkit-tap-highlight-color:transparent] touch-manipulation focus-visible:underline max-[374px]:px-1 max-[374px]:text-[12.5px]",
                 active
                   ? "rounded-t-[20px] bg-background font-bold text-foreground"
                   : "font-medium text-white/85 hover:text-white"

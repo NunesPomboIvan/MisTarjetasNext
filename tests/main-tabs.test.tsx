@@ -6,6 +6,31 @@ import { BackButton } from "@/components/shared/back-button";
 
 let pathname = "/presupuesto";
 const push = vi.fn();
+// Link fuera del router de Next: sólo avisa onNavigate, como el real.
+vi.mock("next/link", () => ({
+  default: ({
+    onNavigate,
+    prefetch: _p,
+    unstable_dynamicOnHover: _d,
+    ...props
+  }: React.ComponentProps<"a"> & {
+    onNavigate?: (e: { preventDefault: () => void }) => void;
+    prefetch?: boolean;
+    unstable_dynamicOnHover?: boolean;
+  }) => {
+    void _p;
+    void _d;
+    return (
+      <a
+        {...props}
+        onClick={(e) => {
+          e.preventDefault();
+          onNavigate?.({ preventDefault: () => {} });
+        }}
+      />
+    );
+  },
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useRouter: () => ({ push, prefetch: vi.fn() }),
@@ -30,6 +55,23 @@ describe("MainTabs", () => {
       "Inversiones",
     ]);
     expect(screen.getByRole("link", { current: "page" })).toHaveTextContent(label);
+  });
+});
+
+describe("MainTabs al tocar", () => {
+  it("marca la solapa en el momento y después vuelve a mandar la URL", () => {
+    pathname = "/presupuesto";
+    const { rerender } = render(<MainTabs />);
+    const active = () => screen.getByRole("link", { current: "page" });
+    fireEvent.click(screen.getByRole("link", { name: "Tarjetas" }));
+    expect(active()).toHaveTextContent("Tarjetas");
+    pathname = "/tarjetas";
+    rerender(<MainTabs />);
+    expect(active()).toHaveTextContent("Tarjetas");
+    // Atrás: no queda pegada la solapa tocada.
+    pathname = "/presupuesto";
+    rerender(<MainTabs />);
+    expect(active()).toHaveTextContent("Presupuesto");
   });
 });
 

@@ -58,7 +58,7 @@ export function FolderTabs<T extends string>({
               aria-selected={active}
               onClick={() => onChange(opt.value)}
               className={cn(
-                "relative h-12 whitespace-nowrap px-4 text-[15px] max-[389px]:px-3 max-[350px]:px-2 max-[350px]:text-[13px] outline-none transition-colors focus-visible:underline",
+                "relative h-12 whitespace-nowrap px-4 text-[15px] max-[389px]:px-3 max-[350px]:px-2 max-[350px]:text-[13px] outline-none [-webkit-tap-highlight-color:transparent] touch-manipulation focus-visible:underline",
                 active
                   ? "rounded-t-[20px] bg-background font-bold text-foreground"
                   : "font-medium text-white/85 hover:text-white"
@@ -98,17 +98,20 @@ export function FolderPanelEdge({
   );
 }
 
-/** Curva hacia afuera al pie de la solapa activa. */
+/**
+ * Curva hacia afuera al pie de la solapa activa. Se superpone 1px con la
+ * solapa y con el panel para que no se note el escalón donde se unen.
+ */
 export function FolderNotch({ side }: { side: "left" | "right" }) {
   return (
     <span
       aria-hidden
-      className="pointer-events-none absolute bottom-0"
+      className="pointer-events-none absolute -bottom-px"
       style={{
         [side]: -R,
-        width: R,
-        height: R,
-        background: `radial-gradient(circle at ${side === "left" ? "0" : "100%"} 0, transparent ${R - 0.5}px, var(--background) ${R}px)`,
+        width: R + 1,
+        height: R + 1,
+        background: `radial-gradient(circle at ${side === "left" ? "0" : "100%"} 0, transparent ${R - 0.2}px, var(--background) ${R + 0.2}px)`,
       }}
     />
   );
