@@ -22,41 +22,47 @@ import {
   LocalUserEmail,
   LocalUserInitial,
 } from "@/components/shared/local-user";
+import { TitularSwitcher } from "@/components/titulares/titular-switcher";
 import { resolveTitulares } from "@/lib/titulares/server";
-import { capitalize, cn } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Cuenta" };
 
 export default async function MorePage() {
-  // Mismo origen que el saludo del inicio: el titular activo. Si no hay
-  // titular cargado, caemos al nombre/inicial derivados del email (o "Usuario").
-  const { active } = await resolveTitulares();
-  const titularName = active?.name?.trim();
-  const displayName = titularName ? capitalize(titularName) : null;
-  const displayInitial = displayName
-    ? displayName.charAt(0).toUpperCase()
-    : null;
+  const { titulares, activeId } = await resolveTitulares();
 
   return (
     <div className="space-y-5">
       <SectionHeader title="Cuenta" backHref="/presupuesto" />
 
-      {/* Perfil */}
-      <section className="flex items-center gap-3 rounded-[20px] border border-border bg-card p-4">
-        <div
-          className="flex h-12 w-12 items-center justify-center rounded-full font-display text-[18px] font-bold text-white"
-          style={{ background: "linear-gradient(135deg, #2360BD, #1A4A96)" }}
-        >
-          {displayInitial ?? <LocalUserInitial fallback="U" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold text-foreground">
-            {displayName ?? <LocalUserName fallback="Usuario" />}
-          </p>
-          <p className="truncate text-[12px] text-muted-foreground">
-            <LocalUserEmail />
-          </p>
-        </div>
+      {/* Titular: arriba de todo, con el email de la cuenta debajo. Sin titulares
+          cargados queda el perfil derivado del email. */}
+      <section className="overflow-hidden rounded-[20px] border border-border bg-card">
+        {titulares.length > 0 ? (
+          <>
+            <TitularSwitcher titulares={titulares} activeId={activeId} />
+            <p className="truncate border-t border-border px-4 py-2.5 has-[span:empty]:hidden text-[12px] text-muted-foreground">
+              <LocalUserEmail />
+            </p>
+          </>
+        ) : (
+          <div className="flex items-center gap-3 p-4">
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-full font-display text-[18px] font-bold text-white"
+              style={{ background: "linear-gradient(135deg, #2360BD, #1A4A96)" }}
+            >
+              <LocalUserInitial fallback="U" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-semibold text-foreground">
+                <LocalUserName fallback="Usuario" />
+              </p>
+              <p className="truncate text-[12px] text-muted-foreground">
+                <LocalUserEmail />
+              </p>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Tarjetas: gestión (editar, archivar, reordenar), cierres y categorías. Los

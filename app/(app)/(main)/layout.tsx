@@ -1,5 +1,4 @@
 import { MainTabs } from "@/components/shared/main-tabs";
-import { AccountButton } from "@/components/shared/account-button";
 import { HeaderBar } from "@/components/shared/header-bar";
 import { FOLDER_BAND_MAIN, FOLDER_BAND_MAIN_STYLE } from "@/components/shared/folder-band";
 import { resolveTitulares } from "@/lib/titulares/server";
@@ -11,7 +10,7 @@ import { resolveTitulares } from "@/lib/titulares/server";
  * vuelve a cargar al cambiar de solapa.
  */
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
-  const { titulares, activeId, active } = await resolveTitulares();
+  const { active } = await resolveTitulares();
 
   return (
     <>
@@ -23,12 +22,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
       />
       <div className={FOLDER_BAND_MAIN} style={FOLDER_BAND_MAIN_STYLE}>
         <div className="px-4 pb-2">
-          <HeaderBar
-            titulares={titulares}
-            activeId={activeId}
-            activeName={active?.name}
-            actions={<AccountButton />}
-          />
+          <HeaderBar activeName={active?.name} />
         </div>
         <MainTabs />
       </div>

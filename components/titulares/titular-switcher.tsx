@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Check, Loader2, Pencil, Trash2, X } from "lucide-react";
+import { ArrowLeftRight, Plus, Check, ChevronRight, Loader2, Pencil, Trash2, X } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { capitalize, cn } from "@/lib/utils";
 import {
   createTitular,
   setActiveTitular,
@@ -31,6 +31,7 @@ const COLORS = [
   "#10b981", "#3b82f6", "#8b5cf6", "#ec4899",
 ];
 
+/** Fila "Cambiar de titular" de Cuenta: abre la lista para elegir, crear o editar. */
 export function TitularSwitcher({ titulares, activeId }: TitularSwitcherProps) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -119,12 +120,23 @@ export function TitularSwitcher({ titulares, activeId }: TitularSwitcherProps) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        // Blanco fijo, igual que el "+": el color del titular se mezclaba con
-        // la franja azul. Ese color se sigue viendo en la lista.
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[15px] font-bold text-[#2360BD] transition-transform active:scale-95"
-        aria-label={`Cambiar de titular (actual: ${active.name})`}
+        className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/50 active:bg-muted/80"
       >
-        {active.name.charAt(0).toUpperCase()}
+        <span
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
+          style={{ background: "linear-gradient(135deg, #2360BD, #1A4A96)" }}
+        >
+          <ArrowLeftRight className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold text-foreground">
+            Cambiar de titular
+          </span>
+          <span className="block truncate text-[13px] text-muted-foreground">
+            Ahora: {capitalize(active.name.trim())}
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/70" />
       </button>
 
       <Sheet open={open} onOpenChange={(o) => { setOpen(o); if (!o) cancelEdit(); }}>
