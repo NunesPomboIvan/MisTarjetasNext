@@ -6,7 +6,7 @@ import { useNavigationBlocker } from "./navigation-blocker";
 
 /**
  * Botón "+" de las pantallas principales: arriba a la derecha, sobre la franja
- * azul (`GreetingBar`). Las pantallas internas no lo llevan: se llega con la
+ * azul (`HeaderBar`). Las pantallas internas no lo llevan: se llega con la
  * casita de `BackButton`.
  */
 export function AddButton() {

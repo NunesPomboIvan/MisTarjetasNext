@@ -13,7 +13,7 @@ export const FOLDER_BAND_STYLE = {
 };
 
 /**
- * Franja de las pantallas principales: saludo + solapas. El saludo (40 px) más
+ * Franja de las pantallas principales: titular + solapas. El titular (40 px) más
  * su margen se va al scrollear y quedan fijas las solapas.
  */
 export const FOLDER_BAND_MAIN = "folder-band sticky z-20 -mx-4 mb-1";
