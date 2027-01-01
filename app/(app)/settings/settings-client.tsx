@@ -26,6 +26,7 @@ import type { Card } from "@/lib/supabase/database.types";
 import { cn } from "@/lib/utils";
 import type { MpCommissions } from "@/lib/commissions/mercadopago";
 import { MpCommissionsSection } from "./mp-commissions-section";
+import { NotificationsSection } from "./notifications-section";
 import { SectionHeader } from "@/components/shared/section-header";
 
 const THEMES = [
@@ -40,12 +41,15 @@ interface SettingsClientProps {
   cards: ExportCard[];
   homeCardOrder: HomeCardOrder;
   mpCommissions: MpCommissions;
+  /** Clave pública de las notificaciones; null = sin configurar. */
+  pushPublicKey: string | null;
 }
 
 export function SettingsClient({
   cards,
   homeCardOrder: initialHomeCardOrder,
   mpCommissions,
+  pushPublicKey,
 }: SettingsClientProps) {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
@@ -219,6 +223,8 @@ export function SettingsClient({
           ))}
         </div>
       </section>
+
+      <NotificationsSection publicKey={pushPublicKey} />
 
       {/* Orden de las tarjetas del inicio */}
       <section className="rounded-[20px] border border-border bg-card p-4 space-y-3">

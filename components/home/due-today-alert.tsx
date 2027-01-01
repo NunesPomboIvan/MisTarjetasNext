@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import {
   AlertDialog,
@@ -12,96 +12,111 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AppLink } from "@/components/shared/app-link";
+import { isFormPath } from "@/components/shared/form-paths";
+import { dueTodayTitle, type DueToday } from "@/lib/due-today/items";
+import { formatCurrency, formatDate, nowInArgentina } from "@/lib/utils";
 
-export interface DueTodayCard {
-  cardId: string;
-  cardName: string;
-  total: number;
-}
+const DISMISSED_KEY = "mt_due_alert_dismissed";
+/** Al volver a la app no se pregunta de nuevo antes de esto. */
+const RECHECK_MS = 5 * 60 * 1000;
 
-interface DueTodayAlertProps {
-  /** Fecha de hoy en formato YYYY-MM-DD calculada en zona Argentina (en el server) */
-  todayKey: string;
-  cards: DueTodayCard[];
+function dismissedDay(): string | null {
+  try {
+    return localStorage.getItem(DISMISSED_KEY);
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Si hoy es la fecha de vencimiento de una o más tarjetas, muestra un pop-up
- * al abrir la app. Se acuerda de la fecha dismissed en localStorage para no
- * volver a mostrarlo el mismo día.
+ * Aviso al entrar a la app si hoy vence algo sin pagar. Va en el layout, así
+ * sale en cualquier pantalla, y se vuelve a fijar al traer la app al frente
+ * (instalada en el celular suele quedar abierta de un día para el otro).
+ * Una vez cerrado no aparece más en el día.
  */
-export function DueTodayAlert({ todayKey, cards }: DueTodayAlertProps) {
-  const [open, setOpen] = React.useState(false);
+export function DueTodayAlert() {
+  const pathname = usePathname() ?? "/";
+  const [due, setDue] = React.useState<DueToday | null>(null);
 
   React.useEffect(() => {
-    if (cards.length === 0) return;
-    try {
-      const dismissed = localStorage.getItem("mt_due_alert_dismissed");
-      if (dismissed === todayKey) return;
-    } catch {
-      // ignore — show anyway
-    }
-    setOpen(true);
-  }, [cards.length, todayKey]);
+    let lastCheck = 0;
+    let cancelled = false;
 
-  function handleClose() {
-    setOpen(false);
-    try {
-      localStorage.setItem("mt_due_alert_dismissed", todayKey);
-    } catch {}
+    async function check() {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastCheck < RECHECK_MS) return;
+      if (dismissedDay() === formatDate(nowInArgentina(), "yyyy-MM-dd")) return;
+      lastCheck = Date.now();
+      try {
+        const res = await fetch("/api/due-today");
+        if (!res.ok) throw new Error(String(res.status));
+        const data = (await res.json()) as DueToday;
+        if (cancelled) return;
+        setDue(data.items.length > 0 && dismissedDay() !== data.day ? data : null);
+      } catch {
+        // Sin conexión: se reintenta la próxima vez que se abra.
+        lastCheck = 0;
+      }
+    }
+
+    void check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
+
+  function close() {
+    if (due) {
+      try {
+        localStorage.setItem(DISMISSED_KEY, due.day);
+      } catch {}
+    }
+    setDue(null);
   }
 
-  if (cards.length === 0) return null;
-
-  const single = cards.length === 1 ? cards[0] : null;
+  // En un alta o edición espera a que se salga, para no cortar la carga.
+  if (!due || isFormPath(pathname)) return null;
 
   return (
-    <AlertDialog open={open} onOpenChange={(o) => { if (!o) handleClose(); }}>
+    <AlertDialog open onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
               <AlertTriangle className="h-5 w-5" />
             </span>
-            <AlertDialogTitle className="text-left">
-              {single
-                ? `Hoy vence ${single.cardName}`
-                : `Hoy vencen ${cards.length} tarjetas`}
-            </AlertDialogTitle>
+            <AlertDialogTitle className="text-left">{dueTodayTitle(due.items)}</AlertDialogTitle>
           </div>
           <AlertDialogDescription>
-            Recordá pagar el resumen antes de que cierre el día.
+            {due.items.length === 1 ? "Todavía figura sin pagar." : "Todavía figuran sin pagar."}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <ul className="space-y-1 text-sm text-foreground">
-          {cards.map((c) => (
-            <li
-              key={c.cardId}
-              className="flex items-center justify-between gap-3"
-            >
-              <Link
-                href={`/cards/${c.cardId}`}
-                onClick={handleClose}
-                className="font-medium underline-offset-2 hover:underline"
+        <ul className="max-h-[40dvh] space-y-2 overflow-y-auto text-sm text-foreground">
+          {due.items.map((item) => (
+            <li key={item.key}>
+              <AppLink
+                href={item.href}
+                onClick={close}
+                className="flex min-h-11 items-center justify-between gap-3"
               >
-                {c.cardName}
-              </Link>
-              <span className="tabular-nums text-muted-foreground">
-                {c.total > 0
-                  ? new Intl.NumberFormat("es-AR", {
-                      style: "currency",
-                      currency: "ARS",
-                      minimumFractionDigits: 2,
-                    }).format(c.total)
-                  : "—"}
-              </span>
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{item.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>
+                </span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  {item.amount != null ? formatCurrency(item.amount, item.currency) : "Sin monto"}
+                </span>
+              </AppLink>
             </li>
           ))}
         </ul>
 
         <AlertDialogFooter>
-          <AlertDialogAction onClick={handleClose}>Entendido</AlertDialogAction>
+          <AlertDialogAction onClick={close}>Entendido</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

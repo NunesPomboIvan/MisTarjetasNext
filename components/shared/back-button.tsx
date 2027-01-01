@@ -1,11 +1,12 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ChevronLeft, House } from "lucide-react";
 import { isFormPath } from "./form-paths";
 import { GuardedLink } from "./guarded-link";
 import { useNavigationBlocker } from "./navigation-blocker";
 import { useNavStack } from "./nav-stack";
+import { useNavTransition } from "./nav-transition";
 
 interface BackButtonProps {
   /**
@@ -29,7 +30,7 @@ interface BackButtonProps {
  * pantalla por pantalla.
  */
 export function BackButton({ href = "/", label, iconOnly = false }: BackButtonProps) {
-  const router = useRouter();
+  const nav = useNavTransition();
   const pathname = usePathname() ?? "/";
   const { isBlocked, message } = useNavigationBlocker();
   const { canGoBack, parentLabel } = useNavStack();
@@ -38,8 +39,8 @@ export function BackButton({ href = "/", label, iconOnly = false }: BackButtonPr
 
   function go() {
     if (isBlocked && !window.confirm(message)) return;
-    if (canGoBack) router.back();
-    else router.push(href);
+    if (canGoBack) nav.back();
+    else nav.pushBack(href);
   }
 
   if (!isFormPath(pathname)) {

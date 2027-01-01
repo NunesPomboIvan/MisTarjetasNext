@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { toast } from "sonner";
 import { Settings, Receipt, Calendar, BarChart3, Landmark, Lock, Pencil, Trash2, Loader2, FileSpreadsheet } from "lucide-react";
 import {
@@ -31,11 +31,11 @@ interface CardActionsMenuProps {
 }
 
 export function CardActionsMenu({ cardId, cardName, periodKey }: CardActionsMenuProps) {
-  const router = useRouter();
+  const nav = useNavTransition();
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [isPending, startTransition] = React.useTransition();
 
-  const go = (href: string) => () => router.push(href);
+  const go = (href: string) => () => nav.push(href);
 
   async function handleDownloadSummary() {
     try {

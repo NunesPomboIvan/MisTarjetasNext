@@ -1,21 +1,21 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { useNavigationBlocker } from "./navigation-blocker";
 import { useNavStack } from "./nav-stack";
+import { useNavTransition } from "./nav-transition";
 
 /** Cruz de las pantallas de alta: vuelve a donde estabas. */
 export function CloseButton({ href = "/presupuesto" }: { href?: string }) {
-  const router = useRouter();
+  const nav = useNavTransition();
   const { isBlocked, message } = useNavigationBlocker();
   const { canGoBack } = useNavStack();
 
   function close() {
     // Con cambios sin guardar, el "atrás" ya pide confirmación
     // (useUnsavedChangesGuard): no se pregunta dos veces.
-    if (canGoBack) router.back();
-    else if (!isBlocked || window.confirm(message)) router.push(href);
+    if (canGoBack) nav.back();
+    else if (!isBlocked || window.confirm(message)) nav.pushBack(href);
   }
 
   return (

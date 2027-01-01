@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { Check, ChevronDown, CreditCard } from "lucide-react";
 import {
   DropdownMenu,
@@ -24,7 +24,7 @@ interface CardSwitcherMenuProps {
  * las tarjetas activas del titular para saltar directo al detalle de otra.
  */
 export function CardSwitcherMenu({ cards, currentId }: CardSwitcherMenuProps) {
-  const router = useRouter();
+  const nav = useNavTransition();
 
   return (
     <DropdownMenu>
@@ -38,7 +38,7 @@ export function CardSwitcherMenu({ cards, currentId }: CardSwitcherMenuProps) {
           <DropdownMenuItem
             key={c.id}
             onClick={() => {
-              if (c.id !== currentId) router.push(`/cards/${c.id}`);
+              if (c.id !== currentId) nav.push(`/cards/${c.id}`);
             }}
           >
             <span

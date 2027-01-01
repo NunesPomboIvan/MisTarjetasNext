@@ -1,20 +1,16 @@
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import { HomeCardsCarousel } from "@/components/home/home-cards-carousel";
-import { DueTodayAlert } from "@/components/home/due-today-alert";
 import { RecentExpenses, type RecentExpense } from "@/components/home/recent-expenses";
 import { EmptyState } from "@/components/shared/empty-state";
 import {
-  getNextDuePeriod,
-  getNextPayment,
   getAmountInPeriodArs,
   getPeriodByOffset,
   getPeriodForDate,
   getPeriodTimeline,
   parseLocalDate,
 } from "@/lib/periods/calculate";
-import { formatDate, nowInArgentina } from "@/lib/utils";
-import { format, differenceInCalendarDays, startOfDay } from "date-fns";
+import { formatDate } from "@/lib/utils";
 import { resolveTitulares } from "@/lib/titulares/server";
 import { LockScroll } from "@/components/shared/lock-scroll";
 import { cookies } from "next/headers";
@@ -60,18 +56,11 @@ export default async function TarjetasPage() {
   const allExpenses = (expensesResult.data ?? []) as Array<Expense & { category: Category | null }>;
   const recentExpenses = (recentResult.data ?? []) as unknown as RecentExpense[];
 
-  // Para "Próximos pagos" y "Próximo a pagar": usamos getNextDuePeriod
-  // (el período cuyo vencimiento no pasó aún).
   // Para la tarjeta-imagen del carousel: usamos getCurrentPeriod
   // (el período actual según la fecha de cierre), para que coincida con
   // lo que muestra el detalle de tarjeta.
   const cardSummaries = cards.map((card) => {
     const cardExpenses = allExpenses.filter((e) => e.card_id === card.id);
-
-    // Próximo pago: período más cercano a vencer CON saldo (salta los vacíos).
-    const payment = getNextPayment(card, cardExpenses);
-    const period = payment?.period ?? getNextDuePeriod(card);
-    const total = payment?.total ?? 0;
 
     // Período actual (según cierre) para la tarjeta-imagen del carousel.
     // Mismo período y línea de tiempo que el detalle de la tarjeta (offset 0).
@@ -85,25 +74,8 @@ export default async function TarjetasPage() {
     // consumos, usamos la fecha de creación para que ordene al final.
     const lastUsed = cardExpenses[0]?.expense_date ?? card.created_at.slice(0, 10);
 
-    return { card, period, total, currentTotal, timeline, lastUsed };
+    return { card, currentTotal, timeline, lastUsed };
   });
-
-  // Pagos próximos: tarjetas con saldo, ordenadas por fecha de vencimiento.
-  // `today` se calcula en zona horaria de Argentina para que el SSR no
-  // muestre la fecha del servidor (UTC en Vercel) cuando en Argentina aún es otro día.
-  const today = nowInArgentina();
-  const todayStart = startOfDay(today);
-
-  // Tarjetas que vencen hoy → para alerta pop-up
-  const dueToday = cardSummaries
-    .filter((c) => c.total > 0 && differenceInCalendarDays(c.period.due, todayStart) === 0)
-    .map(({ card, total }) => ({
-      cardId: card.id,
-      cardName: card.bank || card.name,
-      total,
-    }));
-
-  const todayKey = format(today, "yyyy-MM-dd");
 
   // Orden del carrusel elegido en Ajustes (por defecto, último uso).
   const homeCardOrder = parseHomeCardOrder(
@@ -123,8 +95,6 @@ export default async function TarjetasPage() {
         />
       ) : (
         <>
-          <DueTodayAlert todayKey={todayKey} cards={dueToday} />
-
           {/* Mis tarjetas */}
           <section className="space-y-2">
             <HomeCardsCarousel

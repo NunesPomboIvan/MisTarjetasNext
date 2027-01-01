@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { Plus } from "lucide-react";
 import { HomeCard } from "@/components/home/home-card";
 import { CardPressWrapper } from "@/components/cards/card-press-wrapper";

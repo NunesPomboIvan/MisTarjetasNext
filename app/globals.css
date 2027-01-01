@@ -228,6 +228,72 @@ html:has(.folder-band) .loading-bar::before {
   background: #fff;
 }
 
+/* ─── Cambio de pantalla (NavTransitionProvider) ───────────────
+   data-nav en <html> dice qué animación va: fundido entre solapas, empuje
+   tipo iPhone al entrar y volver, y el alta que sube desde abajo. */
+::view-transition {
+  pointer-events: none;
+}
+/* Entre pantallas con solapas, el encabezado queda quieto por encima. */
+html[data-nav-main] .main-band {
+  view-transition-name: main-band;
+}
+html[data-nav-main] .main-status {
+  view-transition-name: main-status;
+}
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 0.2s;
+}
+html:not([data-nav="tab"])::view-transition-old(root),
+html:not([data-nav="tab"])::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-nav="push"]::view-transition-old(root) {
+  animation: nav-shift 0.38s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-nav="push"]::view-transition-new(root) {
+  animation: nav-right 0.38s cubic-bezier(0.32, 0.72, 0, 1) both;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.18);
+}
+html[data-nav="pop"]::view-transition-old(root) {
+  z-index: 1;
+  animation: nav-right-out 0.34s cubic-bezier(0.32, 0.72, 0, 1) both;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.18);
+}
+html[data-nav="pop"]::view-transition-new(root) {
+  animation: nav-shift-back 0.34s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-nav="sheet-open"]::view-transition-new(root) {
+  animation: nav-up 0.4s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-nav="sheet-close"]::view-transition-old(root) {
+  z-index: 1;
+  animation: nav-down 0.3s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+
+@keyframes nav-right {
+  from { transform: translateX(100%); }
+}
+@keyframes nav-right-out {
+  to { transform: translateX(100%); }
+}
+@keyframes nav-shift {
+  to { transform: translateX(-28%); }
+}
+@keyframes nav-shift-back {
+  from { transform: translateX(-28%); }
+}
+@keyframes nav-up {
+  from { transform: translateY(100%); }
+}
+@keyframes nav-down {
+  to { transform: translateY(100%); }
+}
+
 /* ─── Utility classes ─────────────────────────────────────── */
 @layer utilities {
   /* En oscuro, el azul francés (#2360BD) queda bien como relleno pero casi no

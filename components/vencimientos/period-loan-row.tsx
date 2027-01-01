@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { Banknote } from "lucide-react";
 import { Money } from "@/components/shared/money";
 import { nowInArgentina } from "@/lib/utils";

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { ChevronRight, Calendar, CalendarClock, Banknote } from "lucide-react";
 
 const ICONS = {
@@ -56,7 +56,7 @@ export function CardsBillboard({
   showLabel = true,
 }: CardsBillboardProps) {
   const Icon = ICONS[icon];
-  const router = useRouter();
+  const nav = useNavTransition();
   const [index, setIndex] = React.useState(0);
   const itemsLen = items.length;
 
@@ -79,7 +79,7 @@ export function CardsBillboard({
   return (
     <button
       type="button"
-      onClick={() => router.push(href)}
+      onClick={() => nav.push(href)}
       className="group flex w-full items-center gap-3 text-left transition-colors"
       aria-label={ariaLabel ?? label}
     >

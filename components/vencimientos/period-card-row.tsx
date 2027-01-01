@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 import { CreditCard } from "lucide-react";
 import { Money } from "@/components/shared/money";
 import { differenceInCalendarDays } from "date-fns";

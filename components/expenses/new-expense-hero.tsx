@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { useNavTransition } from "@/components/shared/nav-transition";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -146,6 +147,7 @@ export function NewExpenseHero({
   splitOptions,
 }: NewExpenseHeroProps) {
   const router = useRouter();
+  const nav = useNavTransition();
   const { lastCardId, setLastCardId } = useLastCard();
   const [isPending, startTransition] = React.useTransition();
   const [discountActive, setDiscountActive] = React.useState(false);
@@ -207,11 +209,16 @@ export function NewExpenseHero({
         : prefill?.categoryId && categories.some((c) => c.id === prefill.categoryId)
           ? prefill.categoryId
           : undefined,
+      // Todo campo que se dibuja de entrada va acá, aunque esté vacío: si falta,
+      // el formulario recién abierto cuenta como modificado y pide confirmación
+      // al cerrarlo.
+      total_amount: undefined,
       ...(receipt?.parsed?.amount
         ? { total_amount: receipt.parsed.amount }
         : prefill?.amount
           ? { total_amount: prefill.amount }
           : {}),
+      notes: "",
       ...(receipt?.parsed?.operationId
         ? { notes: receiptNote(receipt.parsed.operationId) }
         : {}),
@@ -440,7 +447,7 @@ export function NewExpenseHero({
         </p>
         <Button
           className="gradient-primary shadow-brand"
-          onClick={() => router.push("/cards/new")}
+          onClick={() => nav.push("/cards/new")}
         >
           Agregar tarjeta
         </Button>

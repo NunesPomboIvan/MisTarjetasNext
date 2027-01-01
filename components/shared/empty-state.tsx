@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import Link from "next/link";
+import { AppLink as Link } from "@/components/shared/app-link";
 
 interface EmptyStateProps {
   icon?: React.ReactNode;
