@@ -67,7 +67,7 @@ function formatShort(date: Date): string {
 
 export function buildPeriodSummaryWorkbook(sections: PeriodSummarySection[]): ExcelJS.Workbook {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Finet";
+  workbook.creator = "Finunia";
   workbook.created = new Date();
 
   const usedNames = new Set<string>();

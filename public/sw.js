@@ -1,9 +1,9 @@
 /**
- * Service Worker — Finet
+ * Service Worker — Finunia
  * Cache-first para shell estática, network-first para datos dinámicos.
  */
 
-const CACHE_NAME = "finet-v1";
+const CACHE_NAME = "finunia-v1";
 const SHELL_ASSETS = [
   "/",
   "/login",

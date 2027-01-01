@@ -155,7 +155,7 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         <BrandMark className="mx-auto" />
         <div className="space-y-1">
           <h1 className="font-display text-[22px] font-bold tracking-tight text-foreground">
-            Finet
+            Finunia
           </h1>
           <p className="text-[13px] text-muted-foreground">
             Desbloqueá para continuar

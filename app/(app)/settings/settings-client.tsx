@@ -74,7 +74,7 @@ export function SettingsClient({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finet-backup-${new Date().toISOString().split("T")[0]}.json`;
+    a.download = `finunia-backup-${new Date().toISOString().split("T")[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Backup exportado");
@@ -123,7 +123,7 @@ export function SettingsClient({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `finet-consumos-${new Date().toISOString().split("T")[0]}.csv`;
+    a.download = `finunia-consumos-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Consumos exportados");

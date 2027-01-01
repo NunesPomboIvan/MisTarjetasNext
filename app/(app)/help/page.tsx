@@ -355,7 +355,7 @@ export default function HelpPage() {
           </div>
           <div className="min-w-0">
             <h2 className="text-[16px] font-semibold text-foreground">
-              ¿Qué es Finet?
+              ¿Qué es Finunia?
             </h2>
             <p className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">
               Tus finanzas en un solo lugar: presupuesto, tarjetas, vencimientos,

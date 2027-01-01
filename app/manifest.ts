@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Finet",
-    short_name: "Finet",
+    name: "Finunia",
+    short_name: "Finunia",
     description: "Tus finanzas en un solo lugar",
     start_url: "/",
     display: "standalone",

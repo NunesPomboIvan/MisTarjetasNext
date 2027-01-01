@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 /**
- * Logo de Finet: la F con la moneda. Es el mismo dibujo que los íconos de la
+ * Logo de Finunia: la F con la moneda. Es el mismo dibujo que los íconos de la
  * app (public/ y app/): si cambia, regenerarlos con este SVG.
  */
 export function BrandMark({ className }: { className?: string }) {

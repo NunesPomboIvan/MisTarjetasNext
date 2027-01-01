@@ -58,7 +58,7 @@ export default function LoginPage() {
         <div className="mb-8 text-center">
           <BrandMark className="mx-auto mb-3" />
           <h1 className="font-display text-[26px] font-bold tracking-tight text-foreground">
-            Finet
+            Finunia
           </h1>
           <p className="mt-1 text-[13px] text-muted-foreground">
             Ingresá para continuar
