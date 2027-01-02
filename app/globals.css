@@ -246,6 +246,17 @@ html[data-nav-main] .main-status {
 ::view-transition-new(*) {
   animation-duration: 0.2s;
 }
+/* El encabezado no se funde: en Safari, a mitad del fundido queda
+   semitransparente y se ve un recuadro blanco arriba. */
+::view-transition-old(main-band),
+::view-transition-old(main-status) {
+  display: none;
+}
+::view-transition-new(main-band),
+::view-transition-new(main-status) {
+  animation: none;
+  mix-blend-mode: normal;
+}
 html:not([data-nav="tab"])::view-transition-old(root),
 html:not([data-nav="tab"])::view-transition-new(root) {
   animation: none;
