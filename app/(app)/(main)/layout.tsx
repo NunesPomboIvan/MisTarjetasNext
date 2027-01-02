@@ -1,5 +1,4 @@
 import { MainTabs } from "@/components/shared/main-tabs";
-import { TabTransition } from "@/components/shared/tab-transition";
 import { HeaderBar } from "@/components/shared/header-bar";
 import { FOLDER_BAND_MAIN, FOLDER_BAND_MAIN_STYLE } from "@/components/shared/folder-band";
 import { resolveTitulares } from "@/lib/titulares/server";
@@ -27,7 +26,7 @@ export default async function MainLayout({ children }: { children: React.ReactNo
         </div>
         <MainTabs />
       </div>
-      <TabTransition>{children}</TabTransition>
+      <div className="flex flex-1 flex-col">{children}</div>
     </>
   );
 }

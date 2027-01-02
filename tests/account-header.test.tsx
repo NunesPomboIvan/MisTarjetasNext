@@ -7,7 +7,7 @@ import type { Titular } from "@/lib/supabase/database.types";
 const setActiveTitular = vi.hoisted(() => vi.fn(async () => ({ success: true })));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/presupuesto",
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() }),
 }));
 vi.mock("@/actions/titulares", () => ({
   setActiveTitular,

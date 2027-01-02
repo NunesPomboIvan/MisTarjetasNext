@@ -71,7 +71,7 @@ self.addEventListener("push", (event) => {
     // Sin datos legibles igual hay que mostrar algo: iOS corta el permiso si no.
   }
   event.waitUntil(
-    self.registration.showNotification(data.title ?? "Mis Tarjetas", {
+    self.registration.showNotification(data.title ?? "Finunia", {
       body: data.body ?? "Revisá tus vencimientos.",
       tag: data.tag,
       icon: "/icon-192.png",
