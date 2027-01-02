@@ -121,7 +121,10 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
       if (
         !canAnimate() ||
         target.origin !== window.location.origin ||
-        target.pathname === window.location.pathname
+        target.pathname === window.location.pathname ||
+        // Entre solapas el cambio es directo: con un fundido, los bloques
+        // blancos de la pantalla anterior se ven encima de la nueva.
+        navKind(window.location.pathname, target.pathname, direction) === "tab"
       ) {
         return false;
       }
@@ -143,7 +146,10 @@ export function NavTransitionProvider({ children }: { children: React.ReactNode 
       back: () => {
         // Con cambios sin guardar el "atrás" abre una confirmación: no se
         // puede congelar la pantalla detrás.
-        if (isBlocked || !canAnimate()) router.back();
+        // Entre solapas, igual que al tocarlas: sin animación.
+        const isTabChange =
+          navKind(window.location.pathname, previousRef.current, "back") === "tab";
+        if (isBlocked || isTabChange || !canAnimate()) router.back();
         else animate(previousRef.current, "back", () => router.back());
       },
     };

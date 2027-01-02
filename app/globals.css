@@ -229,8 +229,8 @@ html:has(.folder-band) .loading-bar::before {
 }
 
 /* ─── Cambio de pantalla (NavTransitionProvider) ───────────────
-   data-nav en <html> dice qué animación va: fundido entre solapas, empuje
-   tipo iPhone al entrar y volver, y el alta que sube desde abajo. */
+   data-nav en <html> dice qué animación va: empuje tipo iPhone al entrar y
+   volver, y el alta que sube desde abajo. Entre solapas no hay animación. */
 ::view-transition {
   pointer-events: none;
 }
@@ -257,8 +257,8 @@ html[data-nav-main] .main-status {
   animation: none;
   mix-blend-mode: normal;
 }
-html:not([data-nav="tab"])::view-transition-old(root),
-html:not([data-nav="tab"])::view-transition-new(root) {
+::view-transition-old(root),
+::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
@@ -339,10 +339,9 @@ html[data-nav="sheet-close"]::view-transition-old(root) {
      se ve una línea. Para eso, desplazamiento + spread negativo >= blur. */
   .glass-card {
     border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--card) 85%, transparent);
+    /* Sólida: detrás sólo está el fondo liso, así que el blur no se notaba. */
+    background: color-mix(in srgb, var(--card) 85%, var(--background));
     box-shadow: 0 12px 24px -12px rgba(17, 24, 39, 0.16);
-    backdrop-filter: blur(24px) saturate(180%);
-    -webkit-backdrop-filter: blur(24px) saturate(180%);
   }
   .dark .glass-card {
     border-color: rgba(255, 255, 255, 0.10);

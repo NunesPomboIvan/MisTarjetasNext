@@ -4,7 +4,7 @@ export type NavDirection = "forward" | "back";
 
 /** Animación de un cambio de pantalla (ver `data-nav` en globals.css). */
 export type NavKind =
-  /** Entre solapas: fundido. */
+  /** Entre solapas: cambio directo, sin animación. */
   | "tab"
   /** Entrar a una pantalla: empuja desde la derecha. */
   | "push"
